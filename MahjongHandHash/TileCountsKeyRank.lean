@@ -26,10 +26,11 @@ private theorem choose_digit (rest : List Tile) (remaining digit rank : Nat)
       List.foldl_nil, Nat.zero_le, Nat.zero_add, ite_true]
   all_goals
     simp only [Nat.sub_zero] at *
-    repeat' (rw [vectorDigitsUnrank.go.choose.eq_1] <;>
+    repeat'
+      rw [vectorDigitsUnrank.go.choose.eq_1]
       simp only [h0, h1, h2, h3, h4, Nat.reduceAdd, Nat.zero_le, ite_true,
-        ite_false, Nat.sub_zero] <;>
-      split_ifs <;> try omega)
+        ite_false, Nat.sub_zero]
+      split_ifs <;> try omega
     all_goals simp_all only [Prod.mk.injEq, true_and]
     all_goals omega
 
