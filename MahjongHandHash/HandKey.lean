@@ -10,30 +10,19 @@ public meta import MahjongDomain.Tile
 
 namespace MahjongDomain
 
-structure TileCountsKey where
-  value : Int
-  deriving DecidableEq, Repr
-
-structure MeldAwareHandKey where
+structure HandSnapshotKey37 where
   value : Int
   deriving DecidableEq, Repr, BEq
 
 abbrev fixedKeyLimit : Int := 9223372036854775807
 
-inductive TileCountsKeyError
-  | invalidTotal (total : Nat)
-  | invalidCount (tile : Tile) (count : Nat)
-  | keyOutOfRange (key : Int)
-  | roundTripFailure (key : Int)
-  deriving DecidableEq, Repr
-
-inductive MeldAwareHandKeyError
+inductive HandSnapshotKey37Error
   | invalidHandTotal (handTotal : Nat)
   | invalidMeldCount (meldCount : Nat)
   | invalidHandCount (tile : Tile37) (count : Nat)
   | invalidPhysicalCapacity (tile : Tile37) (count : Nat)
   | invalidMeldComposition
-  | redTileUnsupported (tile : Tile37)
+  | invalidRedLocation (suit : Suit) (location : Nat)
   | keyOutOfRange (key : Int)
   | roundTripFailure (key : Int)
   deriving DecidableEq, Repr
@@ -53,9 +42,6 @@ def ofIndex (value : Nat) : Option RelativeCaller :=
   | _ => none
 
 end RelativeCaller
-
-def TileCounts.expandedList (tiles : List Tile) : TileCounts :=
-  TileCounts.ofList tiles
 
 def countDigitsExactly (tiles : List Tile) (remaining : Nat) : Nat :=
   let variableCount := tiles.length
@@ -117,83 +103,6 @@ def countsFromDigits (digits : List Nat) : TileCounts :=
     ((Tile.all.zip digits).flatMap fun pair =>
       List.replicate pair.2 pair.1)
 
-def collectionOffset (total : Nat) : Nat :=
-  ((List.range (total)).foldl
-    (fun offset n =>
-      if 13 ≤ n ∧ n < total then offset + countDigitsExactly Tile.all n
-      else offset)
-    0)
-
-def collectionKeyMax : Nat :=
-  ((List.range (19)).foldl
-    (fun total n => total + if 13 ≤ n then countDigitsExactly Tile.all n else 0)
-    0)
-
-def collectionEncodeNat (counts : TileCounts) : Except TileCountsKeyError Nat := do
-  let total := counts.total
-  if ¬ counts.HasFullHandSize then
-    .error (.invalidTotal total)
-  else if ¬ counts.Valid then
-    let tile := Tile.all.find? (fun tile => 4 < counts tile) |>.getD (.suited .man 0)
-    .error (.invalidCount tile (counts tile))
-  else
-    pure (collectionOffset total + vectorRank counts total)
-
-def collectionDecodeNat (key : Nat) :
-    Except TileCountsKeyError (TileCounts × Nat) := do
-  if key ≥ collectionKeyMax then
-    .error (.keyOutOfRange (Int.ofNat key))
-  else
-    let rec find (totals : List Nat) (offset : Nat) :
-        Except TileCountsKeyError (TileCounts × Nat) :=
-      match totals with
-      | [] => .error (.keyOutOfRange (Int.ofNat key))
-      | total :: rest =>
-          let count := countDigitsExactly Tile.all total
-          if key < offset + count then
-            pure (countsFromDigits (vectorDigitsUnrank total (key - offset)), total)
-          else
-            find rest (offset + count)
-    find [13, 14, 15, 16, 17, 18] 0
-
-def collectionDecodeUnchecked (key : Int) :
-    Except TileCountsKeyError TileCounts := do
-  if key < 0 then
-    .error (.keyOutOfRange key)
-  else
-    let (counts, _) ← collectionDecodeNat key.toNat
-    pure counts
-
-def TileCounts.same (left right : TileCounts) : Bool :=
-  Tile.all.all fun tile => left tile == right tile
-
-def TileCountsKey.encode (counts : TileCounts) :
-    Except TileCountsKeyError TileCountsKey := do
-  let key ← collectionEncodeNat counts
-  if key > fixedKeyLimit.toNat then
-    .error (.keyOutOfRange (Int.ofNat key))
-  else
-    match collectionDecodeUnchecked (Int.ofNat key) with
-    | .error _ => .error (.roundTripFailure (Int.ofNat key))
-    | .ok decoded =>
-        if TileCounts.same decoded counts then
-          pure ⟨Int.ofNat key⟩
-        else
-          .error (.roundTripFailure (Int.ofNat key))
-
-def TileCountsKey.decode (input : TileCountsKey) :
-    Except TileCountsKeyError TileCounts := do
-  let key := input.value
-  if key < 0 ∨ key > fixedKeyLimit then
-    .error (.keyOutOfRange key)
-  else
-    let decoded ← collectionDecodeUnchecked key
-    match collectionEncodeNat decoded with
-    | .error _ => .error (.roundTripFailure key)
-    | .ok encoded =>
-        if encoded = key.toNat then pure decoded
-        else .error (.roundTripFailure key)
-
 def binom (n k : Nat) : Nat :=
   Nat.choose n k
 
@@ -220,6 +129,11 @@ def FixedMeldShape.index : FixedMeldShape -> Nat
 
 def FixedMeld.index (meld : FixedMeld) : Nat :=
   meld.shape.index
+
+def FixedMeld.redMask (meld : FixedMeld) : Nat :=
+  (if meld.tiles.count (.akaFive .man) > 0 then 1 else 0) +
+  (if meld.tiles.count (.akaFive .pin) > 0 then 2 else 0) +
+  (if meld.tiles.count (.akaFive .sou) > 0 then 4 else 0)
 
 def tileFromIndex (value : Nat) : Option Tile :=
   Tile.all[value]?
@@ -272,7 +186,8 @@ def FixedMeld.ofIndex (value : Nat) : Option FixedMeld :=
 def insertFixedMeld (meld : FixedMeld) : List FixedMeld -> List FixedMeld
   | [] => [meld]
   | first :: rest =>
-      if meld.index ≤ first.index then meld :: first :: rest
+      if meld.index < first.index ||
+          (meld.index == first.index && meld.redMask ≤ first.redMask) then meld :: first :: rest
       else first :: insertFixedMeld meld rest
 
 def sortFixedMelds (melds : List FixedMeld) : List FixedMeld :=
@@ -313,20 +228,7 @@ def fixedComboUnrank (meldCount rank : Nat) : Option (List Nat) :=
 def HandSnapshot.fixedMeldCount (input : HandSnapshot) : Nat :=
   input.fixedMelds.length
 
-def HandSnapshot.fixedKeySegment (input : HandSnapshot) : Except MeldAwareHandKeyError Nat := do
-  let meldCount := input.fixedMeldCount
-  if meldCount > 4 then
-    .error (.invalidMeldCount meldCount)
-  else
-    let handTotal := input.standing.total
-    let expected13 : Nat := 13 - 3 * meldCount
-    let expected14 : Nat := 14 - 3 * meldCount
-    if handTotal ≠ expected13 ∧ handTotal ≠ expected14 then
-      .error (.invalidHandTotal handTotal)
-    else
-      pure handTotal
-
-def HandSnapshot.valid (input : HandSnapshot) : Except MeldAwareHandKeyError Unit := do
+def HandSnapshot.validForKey37 (input : HandSnapshot) : Except HandSnapshotKey37Error Unit := do
   let meldCount := input.fixedMeldCount
   if meldCount > 4 then
     .error (.invalidMeldCount meldCount)
@@ -340,21 +242,15 @@ def HandSnapshot.valid (input : HandSnapshot) : Except MeldAwareHandKeyError Uni
       if !input.hasValidMeldCompositions then
         .error .invalidMeldComposition
       else
-        match Tile37.all.find? (fun tile => input.occupiedCounts tile > 0 &&
-          match tile with
-          | .akaFive _ => true
-          | .normal _ => false) with
-        | some tile => .error (.redTileUnsupported tile)
+        match Tile37.all.find? (fun tile =>
+          tile.capacity < input.standing tile) with
+        | some tile => .error (.invalidHandCount tile (input.standing tile))
         | none =>
           match Tile37.all.find? (fun tile =>
-            tile.capacity < input.standing tile) with
-          | some tile => .error (.invalidHandCount tile (input.standing tile))
-          | none =>
-            match Tile37.all.find? (fun tile =>
-              tile.capacity < input.occupiedCounts tile) with
-            | some tile =>
-              .error (.invalidPhysicalCapacity tile (input.occupiedCounts tile))
-            | none => pure ()
+            tile.capacity < input.occupiedCounts tile) with
+          | some tile =>
+            .error (.invalidPhysicalCapacity tile (input.occupiedCounts tile))
+          | none => pure ()
 
 def meldKeyOffset (meldCount : Nat) (base14 : Bool) : Nat :=
   let previous :=
@@ -377,9 +273,15 @@ def meldKeyMax : Nat :=
         countDigitsExactly Tile.all (14 - 3 * m) * f)
     0
 
+def redLocation (input : HandSnapshot) (melds : List FixedMeld) (suit : Suit) : Nat :=
+  if input.standing (.akaFive suit) > 0 then 1
+  else match melds.findIdx? (fun meld => meld.tiles.count (.akaFive suit) > 0) with
+    | some index => index + 2
+    | none => 0
+
 def meldedHandEncodeNat (input : HandSnapshot) :
-    Except MeldAwareHandKeyError Nat := do
-  _ ← input.valid
+    Except HandSnapshotKey37Error Nat := do
+  _ ← input.validForKey37
   let meldCount := input.fixedMeldCount
   let handTotal := input.standing.total
   let base14 := handTotal = 14 - 3 * meldCount
@@ -387,13 +289,15 @@ def meldedHandEncodeNat (input : HandSnapshot) :
   let sorted := sortFixedMelds input.fixedMelds
   let fixedRank := fixedComboRank (sorted.map FixedMeld.index)
   let handCount := countDigitsExactly Tile.all handTotal
-  let keyNat :=
+  let base :=
     meldKeyOffset meldCount base14 +
       fixedRank * handCount + handRank
-  pure keyNat
+  let red := redLocation input sorted .man + 6 * redLocation input sorted .pin +
+    36 * redLocation input sorted .sou
+  pure (base * 216 + red)
 
-def meldedHandDecodeUnchecked (key : Int) :
-    Except MeldAwareHandKeyError HandSnapshot :=
+def meldedHandDecodeBase (key : Int) :
+    Except HandSnapshotKey37Error HandSnapshot :=
   if key < 0 then
     .error (.keyOutOfRange key)
   else
@@ -402,7 +306,7 @@ def meldedHandDecodeUnchecked (key : Int) :
       .error (.keyOutOfRange key)
     else
       let rec find (m : Nat) (offset : Nat) :
-          Except MeldAwareHandKeyError HandSnapshot :=
+          Except HandSnapshotKey37Error HandSnapshot :=
         if m ≥ 5 then
           .error (.keyOutOfRange key)
         else
@@ -423,7 +327,7 @@ def meldedHandDecodeUnchecked (key : Int) :
       find 0 0
 where
   decodeSegment (meldCount handTotal handCount fixedCount segmentRank : Nat) :
-      Except MeldAwareHandKeyError HandSnapshot := do
+      Except HandSnapshotKey37Error HandSnapshot := do
     let fixedRank := segmentRank / handCount
     let handRank := segmentRank % handCount
     if fixedRank ≥ fixedCount then
@@ -441,11 +345,45 @@ where
             let melds := meldOptions.filterMap id
             let input : HandSnapshot :=
               { standing := Tile37Counts.fromNormalized hand, fixedMelds := melds }
-            _ ← input.valid
             pure input
 
-def MeldAwareHandKey.encode (input : HandSnapshot) :
-    Except MeldAwareHandKeyError MeldAwareHandKey := do
+def applyRedLocation (input : HandSnapshot) (suit : Suit) (location : Nat) :
+    Except HandSnapshotKey37Error HandSnapshot := do
+  if location == 0 then pure input
+  else
+    let normal := Tile37.normal (.suited suit ⟨4, by decide⟩)
+    if location == 1 then
+      if input.standing normal == 0 then .error (.invalidRedLocation suit location)
+      else
+        pure { input with standing := fun tile =>
+          if tile == normal then input.standing tile - 1
+          else if tile == .akaFive suit then 1
+          else input.standing tile }
+    else
+      let index := location - 2
+      match input.fixedMelds[index]? with
+      | none => .error (.invalidRedLocation suit location)
+      | some meld =>
+        if meld.tiles.count normal == 0 then .error (.invalidRedLocation suit location)
+        else
+          let redMeld := { meld with tiles := .cons (.akaFive suit) (meld.tiles.erase normal) }
+          pure { input with fixedMelds := input.fixedMelds.set index redMeld }
+
+def meldedHandDecodeUnchecked (key : Int) :
+    Except HandSnapshotKey37Error HandSnapshot := do
+  if key < 0 ∨ key.toNat ≥ meldKeyMax * 216 then
+    .error (.keyOutOfRange key)
+  else
+    let input ← meldedHandDecodeBase (Int.ofNat (key.toNat / 216))
+    let red := key.toNat % 216
+    let input ← applyRedLocation input .man (red % 6)
+    let input ← applyRedLocation input .pin (red / 6 % 6)
+    let input ← applyRedLocation input .sou (red / 36)
+    _ ← input.validForKey37
+    pure input
+
+def HandSnapshotKey37.encode (input : HandSnapshot) :
+    Except HandSnapshotKey37Error HandSnapshotKey37 := do
   let key ← meldedHandEncodeNat input
   if key > fixedKeyLimit.toNat then
     .error (.keyOutOfRange (Int.ofNat key))
@@ -458,8 +396,8 @@ def MeldAwareHandKey.encode (input : HandSnapshot) :
         else
           .error (.roundTripFailure (Int.ofNat key))
 
-def MeldAwareHandKey.decode (key : MeldAwareHandKey) :
-    Except MeldAwareHandKeyError HandSnapshot := do
+def HandSnapshotKey37.decode (key : HandSnapshotKey37) :
+    Except HandSnapshotKey37Error HandSnapshot := do
   if key.value < 0 ∨ key.value > fixedKeyLimit then
     .error (.keyOutOfRange key.value)
   else
@@ -470,19 +408,10 @@ def MeldAwareHandKey.decode (key : MeldAwareHandKey) :
         if encoded = key.value.toNat then pure decoded
         else .error (.roundTripFailure key.value)
 
-namespace TileCountsKey
+namespace HandSnapshotKey37
 
-def keyMax : Nat := collectionKeyMax
+def keyMax : Nat := meldKeyMax * 216
 
-end TileCountsKey
-
-namespace MeldAwareHandKey
-
-def keyMax : Nat := meldKeyMax
-
-end MeldAwareHandKey
-
-example : TileCountsKey.decode ⟨-1⟩ = .error (.keyOutOfRange (-1)) := by
-  rfl
+end HandSnapshotKey37
 
 end MahjongDomain

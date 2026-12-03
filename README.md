@@ -1,40 +1,44 @@
 # Mahjong hand hash
 
-Experimental keys for Mahjong hands, using normalized tile types from
-`mahjong-domain-core`. Import `MahjongHandHash` or
-`MahjongHandHash.HandKey`; the existing declarations remain in the
-`MahjongDomain` namespace.
+`HandSnapshotKey37` is the reversible key for a shared
+`MahjongDomain.HandSnapshot`. Import `MahjongHandHash` or
+`MahjongHandHash.HandKey`; declarations are in `MahjongDomain`.
+The former `TileCountsKey` and `MeldAwareHandKey` implementations and APIs
+have been removed. Their values are not compatible with this key.
 
-See the [glossary](docs/GLOSSARY.md) for the planned key names and their
-meanings.
+The domain is four-player 13- or 14-tile-equivalent hands with at most four
+fixed melds. Standing tiles include the draw; a kan occupies four physical
+tiles. Red and normal fives, meld type, called tile and caller are retained.
+Meld order is ignored, but multiplicity is retained. The encoder validates
+meld composition and the Core 37-kind physical-copy capacities, including
+one red and three normal fives per suit. Invalid inputs return an error.
 
-The implementation is a draft. Encode/decode calls check the non-negative
-signed INT64 range and verify their inverse operation at runtime; the
-key-space bounds are also tested. The meld-aware key lacks full formal proofs,
-regression tests are not comprehensive, and the encoding is not versioned. A
-previously reported collision in meld-combination ranking has been corrected
-and covered by a regression test. Do not use its keys as persistent
-identifiers until the encoding has been fully verified and versioned.
+The key is a non-negative signed INT64. Values below `keyMax` can include
+holes; decode rejects invalid or noncanonical combinations. Both operations
+check the inverse at runtime. The ranking is still experimental: full-domain
+totality and inverse properties have not been formally proved, and the
+numbering has not yet been released as a stable storage version. Do not use
+it for persistent DB ingestion until those requirements are verified and the
+version is fixed.
 
-`MeldAwareHandKey.encode` accepts the shared `MahjongDomain.HandSnapshot`;
-`decode` returns the same shared representation, with melds in canonical key
-order. The shared snapshot preserves red-five identity in `Tile37Counts` and
-fixed-meld tile compositions, but this legacy 34-kind key does not encode it:
-red-containing snapshots are explicitly rejected with `redTileUnsupported`.
-Hand identity ignores meld order but retains duplicates and call details.
-Inputs are checked for fixed-meld count, standing size, valid meld composition
-and combined tile capacity. A versioned 37-kind key remains future work. The
-current ranking remains experimental and its full correctness has not been
-proved.
+## Numbering (experimental)
 
-For tile-count keys, Lean proves the candidate count for up to 34 tile kinds
-and 18 tiles, successful encoding, round-trip recovery, injectivity, and the
-INT64 range for every valid input. Decode succeeds exactly for non-negative
-keys below `keyMax`, returns valid counts, and re-encodes to the same key.
-Thus there are no holes in the assigned tile-count key interval.
+The 34-kind part ranks standing counts lexicographically in `Tile.all` order
+for their total and ranks sorted meld shape indices as combinations with
+repetition. Segments are ordered by meld count 0 through 4, with 13-equivalent
+before 14-equivalent for each count. A segment's value is its offset plus
+`meldRank * standingCount + standingRank`. Shape indices are chi 0–62
+(suit, sequence start, called offset), pon 63–164, daiminkan 165–266, kakan
+267–368 (each by `Tile.index` and caller shimocha, toimen, kamicha), and
+ankan 369–402 (`Tile.index`).
 
-The Lean regression job requires at least one `.lean` file under
-`MahjongHandHashTests/` and builds the `MahjongHandHash` and
-`MahjongHandHashTests` Lake targets. A sibling checkout of
-`mahjong-domain-core` is required. The presence check prevents an empty test
-directory from passing; it does not determine whether a test is meaningful.
+Melds are sorted by shape index, then by their red-mask (man=1, pin=2,
+sou=4). For each suit, the red location digit is 0 for absent, 1 for
+standing, or 2 through 5 for the corresponding zero-based sorted meld
+position plus 2. The key is `base * 216 + man + 6 * pin + 36 * sou`.
+`keyMax` is 4,418,217,390,040,200 (exclusive). The regression tests pin
+representative numbers; they do not prove all valid inputs encode.
+
+See the [glossary](docs/GLOSSARY.md) for identity and scope. The Lean
+regression job builds `MahjongHandHash` and `MahjongHandHashTests`; a sibling
+checkout of `mahjong-domain-core` is required.

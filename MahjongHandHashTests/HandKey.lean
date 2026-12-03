@@ -2,326 +2,230 @@ module
 
 import MahjongHandHash
 meta import MahjongHandHash
-meta import MahjongDomain.Parts
 import Mathlib.Util.AssertNoSorry
 
 open MahjongDomain
 
-assert_no_sorry HandSnapshot.valid
-assert_no_sorry MeldAwareHandKey.encode
-assert_no_sorry MeldAwareHandKey.decode
-assert_no_sorry TileCountsKey.encode
-assert_no_sorry TileCountsKey.decode
-assert_no_sorry countDigitsExactly_cons
-assert_no_sorry countDigitsExactly_nil
-assert_no_sorry countDigitsExactly_eq_digitVectors_length
-assert_no_sorry digitVectors_mem
-assert_no_sorry digitVectors_nodup
-assert_no_sorry vectorRank_go_lt
-assert_no_sorry vectorDigitsUnrank_go_rank
-assert_no_sorry vectorRank_lt
-assert_no_sorry vectorDigitsUnrank_rank
-assert_no_sorry countsFromDigits_map
-assert_no_sorry countsFromDigits_unrank_rank
-assert_no_sorry vectorRank_unrank
-assert_no_sorry TileCountsKey.keyMax_le_fixedKeyLimit
-assert_no_sorry TileCountsKey.encode_valid
-assert_no_sorry TileCountsKey.decode_encode_valid
-assert_no_sorry TileCountsKey.encode_valid_injective
-assert_no_sorry TileCountsKey.decode_success
-assert_no_sorry TileCountsKey.encode_surjective
-assert_no_sorry TileCountsKey.decode_outside
-assert_no_sorry TileCountsKey.decode_success_iff
-assert_no_sorry TileCountsKey.decode_valid
-assert_no_sorry TileCountsKey.encode_range
-assert_no_sorry TileCountsKey.decode_encode
-assert_no_sorry TileCountsKey.encode_decode
-assert_no_sorry TileCountsKey.encode_injective_on_success
-
-example : TileCountsKey.decode ⟨-1⟩ = .error (.keyOutOfRange (-1)) := by
-  rfl
-
-example :
-    TileCountsKey.keyMax ≤ fixedKeyLimit.toNat ∧
-      MeldAwareHandKey.keyMax ≤ fixedKeyLimit.toNat := by
-  native_decide
-
-example :
-    TileCountsKey.decode ⟨fixedKeyLimit + 1⟩ =
-      .error (.keyOutOfRange (fixedKeyLimit + 1)) := by
-  rfl
-
-example :
-    MeldAwareHandKey.decode ⟨fixedKeyLimit + 1⟩ =
-      .error (.keyOutOfRange (fixedKeyLimit + 1)) := by
-  rfl
-
-example :
-    (TileCountsKey.decode ⟨0⟩ |>.bind TileCountsKey.encode) = .ok ⟨0⟩ ∧
-      (TileCountsKey.decode ⟨Int.ofNat (TileCountsKey.keyMax - 1)⟩ |>.bind
-        TileCountsKey.encode) = .ok ⟨Int.ofNat (TileCountsKey.keyMax - 1)⟩ := by
-  native_decide
-
-example :
-    ([14, 15, 16, 17, 18].all fun total =>
-      let offset := collectionOffset total
-      match TileCountsKey.decode ⟨Int.ofNat (offset - 1)⟩,
-          TileCountsKey.decode ⟨Int.ofNat offset⟩ with
-      | .ok previous, .ok next => previous.total == total - 1 && next.total == total
-      | _, _ => false) = true := by
-  native_decide
-
-example :
-    (match TileCountsKey.decode ⟨Int.ofNat TileCountsKey.keyMax⟩ with
-    | .error (.keyOutOfRange _) => true
-    | _ => false) = true := by
-  native_decide
-
-example :
-    (match TileCountsKey.encode (TileCounts.ofList (Tile.all.take 12)) with
-    | .error (.invalidTotal 12) => true
-    | _ => false) = true ∧
-    (match TileCountsKey.encode (TileCounts.ofList (Tile.all.take 19)) with
-    | .error (.invalidTotal 19) => true
-    | _ => false) = true := by
-  native_decide
-
-example :
-    (match TileCountsKey.encode (TileCounts.ofList
-      (List.replicate 5 (.suited .man 0) ++ (Tile.all.drop 1).take 8)) with
-    | .error (.invalidCount _ 5) => true
-    | _ => false) = true := by
-  native_decide
-
-example :
-    (match TileCountsKey.encode (TileCounts.ofList
-      (List.replicate 4 (.suited .man 0) ++ (Tile.all.drop 1).take 14)) with
-    | .ok key =>
-        match TileCountsKey.decode key with
-        | .ok counts => counts (.suited .man 0) == 4 && counts.total == 18
-        | .error _ => false
-    | .error _ => false) = true := by
-  native_decide
-
-def collisionRegressionHand : Tile37Counts :=
-  Tile37Counts.ofNormalizedList
-    [ Tile.suited .man ⟨3, by decide⟩
-    , Tile.suited .man ⟨4, by decide⟩
-    , Tile.suited .man ⟨5, by decide⟩
-    , Tile.suited .man ⟨6, by decide⟩
-    , Tile.suited .man ⟨7, by decide⟩
-    , Tile.suited .man ⟨8, by decide⟩
-    , Tile.suited .pin ⟨0, by decide⟩
-    ]
-
-def chi123 (calledOffset : Fin 3) : FixedMeld :=
-  .chi ⟨.man, ⟨0, by decide⟩⟩ calledOffset
-
-def repeatedChiInput : HandSnapshot :=
-  { standing := collisionRegressionHand
-    fixedMelds := [chi123 ⟨1, by decide⟩, chi123 ⟨1, by decide⟩] }
-
-def chiAndAnkanInput : HandSnapshot :=
-  { standing := collisionRegressionHand
-    fixedMelds :=
-      [ chi123 ⟨0, by decide⟩
-      , .ankan (.honor Honor.red) ] }
-
-example :
-    (match MeldAwareHandKey.encode repeatedChiInput, MeldAwareHandKey.encode chiAndAnkanInput with
-    | .ok repeatedChiKey, .ok chiAndAnkanKey => repeatedChiKey != chiAndAnkanKey
-    | _, _ => false) = true := by
-  native_decide
-
-example :
-    ((MeldAwareHandKey.encode repeatedChiInput).bind MeldAwareHandKey.decode).map
-      (fun decoded =>
-        Tile.all.all (fun tile =>
-          decoded.standing (.normal tile) == repeatedChiInput.standing (.normal tile)) &&
-          decoded.fixedMelds == sortFixedMelds repeatedChiInput.fixedMelds) =
-      .ok true := by
-  native_decide
-
-example :
-    ((List.range 403).all fun index =>
-      match FixedMeld.ofIndex index with
-      | some meld => meld.index == index
-      | none => false) = true := by
-  native_decide
+assert_no_sorry HandSnapshotKey37.encode
+assert_no_sorry HandSnapshotKey37.decode
 
 def roundTrips (input : HandSnapshot) : Bool :=
-  match MeldAwareHandKey.encode input with
+  match HandSnapshotKey37.encode input with
   | .error _ => false
   | .ok key =>
-      match MeldAwareHandKey.decode key with
+      match HandSnapshotKey37.decode key with
       | .error _ => false
       | .ok decoded =>
-          HandSnapshot.same input decoded &&
-            match MeldAwareHandKey.encode decoded with
+          input.same decoded &&
+            match HandSnapshotKey37.encode decoded with
             | .ok encoded => encoded == key
             | .error _ => false
 
-def oneMeldStanding : Tile37Counts :=
-  Tile37Counts.ofNormalizedList (Tile.all.take 10)
+def chi123 (offset : Fin 3) : FixedMeld :=
+  .chi ⟨.man, ⟨0, by decide⟩⟩ offset
+
+def redChi : FixedMeld :=
+  .chiWithTiles ⟨.man, ⟨2, by decide⟩⟩ 2
+    (Multiset.ofList [.normal (.suited .man 2), .normal (.suited .man 3), .akaFive .man])
+
+def normalChi : FixedMeld :=
+  .chi ⟨.man, ⟨2, by decide⟩⟩ 2
+
+def standing (n : Nat) : Tile37Counts :=
+  Tile37Counts.ofNormalizedList ((Tile.all.drop 9).take n)
+
+example : HandSnapshotKey37.keyMax ≤ fixedKeyLimit.toNat := by native_decide
+
+example :
+    (roundTrips { standing := standing 13, fixedMelds := [] } &&
+     roundTrips { standing := standing 14, fixedMelds := [] } &&
+     roundTrips { standing := standing 10, fixedMelds := [redChi] } &&
+     roundTrips { standing := standing 7, fixedMelds := [normalChi, redChi] } &&
+     roundTrips { standing := standing 1, fixedMelds :=
+       [.ankan (.honor 0), .ankan (.honor 1), .ankan (.honor 2), .ankan (.honor 3)] } &&
+     roundTrips { standing := standing 2, fixedMelds :=
+       [.ankan (.honor 0), .ankan (.honor 1), .ankan (.honor 2), .ankan (.honor 3)] }) = true := by
+  native_decide
+
+example :
+    (let a : HandSnapshot := { standing := standing 7, fixedMelds := [redChi, normalChi] }
+     let b : HandSnapshot := { a with fixedMelds := a.fixedMelds.reverse }
+     match HandSnapshotKey37.encode a, HandSnapshotKey37.encode b with
+     | .ok x, .ok y => x == y && roundTrips a && roundTrips b
+     | _, _ => false) = true := by
+  native_decide
+
+example :
+    (let a : HandSnapshot :=
+        { standing := Tile37Counts.ofList
+            (.akaFive .man :: ((Tile.all.drop 9).take 12).map Tile37.normal), fixedMelds := [] }
+     let b : HandSnapshot :=
+        { standing := Tile37Counts.ofList
+            (.normal (.suited .man 4) :: ((Tile.all.drop 9).take 12).map Tile37.normal), fixedMelds := [] }
+     match HandSnapshotKey37.encode a, HandSnapshotKey37.encode b with
+     | .ok x, .ok y => x != y && roundTrips a && roundTrips b
+     | _, _ => false) = true := by
+  native_decide
+
+example :
+    (let input : HandSnapshot :=
+      { standing := Tile37Counts.ofList
+          ([.akaFive .man] ++ List.replicate 3 (.normal (.suited .man 4)) ++
+            ((Tile.all.drop 9).take 10).map Tile37.normal),
+        fixedMelds := [] }
+     roundTrips input) = true := by
+  native_decide
+
+example :
+    (let input : HandSnapshot :=
+      { standing := Tile37Counts.ofList
+          (List.replicate 4 (.normal (.suited .man 4)) ++
+            ((Tile.all.drop 9).take 9).map Tile37.normal),
+        fixedMelds := [] }
+     match HandSnapshotKey37.encode input with
+     | .error (.invalidHandCount (.normal (.suited .man 4)) 4) => true
+     | _ => false) = true := by
+  native_decide
+
+example :
+    (let input : HandSnapshot :=
+      { standing := standing 1
+        fixedMelds := List.replicate 5 (.ankan (.honor 0)) }
+     match HandSnapshotKey37.encode input with
+     | .error (.invalidMeldCount 5) => true
+     | _ => false) = true := by
+  native_decide
+
+example :
+    (let melds : List FixedMeld :=
+      [ chi123 0, chi123 2, .pon (.honor 0) .shimocha, .pon (.honor 0) .kamicha
+      , .daiminkan (.honor 0) .toimen, .kakan (.honor 0) .toimen, .ankan (.honor 0) ]
+     match melds.mapM (fun meld => HandSnapshotKey37.encode
+        { standing := Tile37Counts.ofNormalizedList ((Tile.all.drop 9).take 10)
+          fixedMelds := [meld] }) with
+     | .ok keys => keys.eraseDups.length == melds.length
+     | .error _ => false) = true := by
+  native_decide
 
 example :
     ((List.range 403).all fun index =>
       match FixedMeld.ofIndex index with
       | none => false
       | some meld =>
-          let standing := Tile37Counts.ofNormalizedList
-            ((Tile.all.filter fun tile => meld.occupiedCounts (.normal tile) == 0).take 10)
-          let input : HandSnapshot := { standing, fixedMelds := [meld] }
-          match MeldAwareHandKey.encode input with
-          | .ok _ => roundTrips input
-          | .error (.invalidPhysicalCapacity tile 4) =>
-              tile == .normal (.suited .man 4) ||
-                tile == .normal (.suited .pin 4) ||
-                tile == .normal (.suited .sou 4)
-          | .error _ => false) = true := by
-  native_decide
-
-def meldVariants : List FixedMeld :=
-  [ chi123 ⟨0, by decide⟩, chi123 ⟨2, by decide⟩
-  , .pon (.honor Honor.east) .shimocha, .pon (.honor Honor.east) .kamicha
-  , .daiminkan (.honor Honor.east) .toimen
-  , .kakan (.honor Honor.east) .toimen
-  , .ankan (.honor Honor.east) ]
-
-example :
-    (meldVariants.all fun meld =>
-      roundTrips { standing := oneMeldStanding, fixedMelds := [meld] }) = true := by
+        let tiles := Tile.all.filter fun tile =>
+          meld.occupiedCounts (.normal tile) == 0 &&
+          tile != .suited .man 4 && tile != .suited .pin 4 && tile != .suited .sou 4
+        let input : HandSnapshot :=
+          { standing := Tile37Counts.ofNormalizedList (tiles.take 10), fixedMelds := [meld] }
+        match HandSnapshotKey37.encode input with
+        | .ok _ => roundTrips input
+        | .error (.invalidPhysicalCapacity _ _) => true
+        | .error _ => false) = true := by
   native_decide
 
 example :
-    (match meldVariants.mapM (fun meld =>
-      MeldAwareHandKey.encode { standing := oneMeldStanding, fixedMelds := [meld] }) with
-    | .ok keys => keys.eraseDups.length == meldVariants.length
-    | .error _ => false) = true := by
-  native_decide
-
-example :
-    (let a : HandSnapshot := chiAndAnkanInput
-     let b : HandSnapshot := { a with fixedMelds := a.fixedMelds.reverse }
-     match MeldAwareHandKey.encode a, MeldAwareHandKey.encode b with
-     | .ok left, .ok right => left == right && roundTrips b
-     | _, _ => false) = true := by
-  native_decide
-
-example :
-    (let a : HandSnapshot :=
-      { standing := oneMeldStanding, fixedMelds := [.daiminkan (.honor Honor.east) .toimen] }
-     let b : HandSnapshot :=
-      { standing := oneMeldStanding, fixedMelds := [.kakan (.honor Honor.east) .toimen] }
-     match TileCountsKey.encode a.normalizedOccupiedCounts,
-         TileCountsKey.encode b.normalizedOccupiedCounts,
-         MeldAwareHandKey.encode a, MeldAwareHandKey.encode b with
-     | .ok countsA, .ok countsB, .ok meldA, .ok meldB =>
-         countsA == countsB && meldA != meldB
-     | _, _, _, _ => false) = true := by
-  native_decide
-
-def fourKans : List FixedMeld :=
-  [ .ankan (.honor Honor.south), .ankan (.honor Honor.west)
-  , .ankan (.honor Honor.north), .ankan (.honor Honor.red) ]
-
-example :
-    (roundTrips { standing := Tile37Counts.ofNormalizedList (Tile.all.take 13), fixedMelds := [] } &&
-     roundTrips { standing := Tile37Counts.ofNormalizedList (Tile.all.take 14), fixedMelds := [] } &&
-     roundTrips { standing := Tile37Counts.ofNormalizedList [.honor Honor.east], fixedMelds := fourKans } &&
-     roundTrips { standing := Tile37Counts.ofNormalizedList [.honor Honor.east, .honor Honor.east]
-                  fixedMelds := fourKans }) = true := by
+    ([Suit.man, Suit.pin, Suit.sou].all fun suit =>
+      (List.range 403).all fun index =>
+        match FixedMeld.ofIndex index with
+        | none => false
+        | some meld =>
+          let normal := Tile37.normal (.suited suit 4)
+          if meld.tiles.count normal == 0 then true
+          else
+            let redMeld : FixedMeld :=
+              { meld with tiles := .cons (.akaFive suit) (meld.tiles.erase normal) }
+            let tiles := Tile.all.filter fun tile =>
+              redMeld.occupiedCounts (.normal tile) == 0 &&
+              tile != .suited .man 4 && tile != .suited .pin 4 && tile != .suited .sou 4
+            let input : HandSnapshot :=
+              { standing := Tile37Counts.ofNormalizedList (tiles.take 10)
+                fixedMelds := [redMeld] }
+            roundTrips input) = true := by
   native_decide
 
 example :
     (let input : HandSnapshot :=
-      { standing := Tile37Counts.ofNormalizedList
-          (List.replicate 4 (.suited .man 0) ++ (Tile.all.drop 3).take 6)
-        fixedMelds := [chi123 ⟨0, by decide⟩] }
-     match MeldAwareHandKey.encode input with
-     | .error (.invalidPhysicalCapacity tile 5) =>
-         tile == .normal (.suited .man 0)
-     | _ => false) = true := by
+      { standing := Tile37Counts.ofList
+          ([.akaFive .pin, .akaFive .sou] ++
+            ((Tile.all.drop 27).take 5).map Tile37.normal),
+        fixedMelds := [redChi, chi123 0] }
+     roundTrips input) = true := by
   native_decide
 
 example :
-    (match MeldAwareHandKey.encode
-      { standing := Tile37Counts.ofNormalizedList (Tile.all.take 12), fixedMelds := [] } with
+    (let a : HandSnapshot :=
+      { standing := Tile37Counts.ofList
+          ([.akaFive .man] ++ ((Tile.all.drop 9).take 9).map Tile37.normal),
+        fixedMelds := [normalChi] }
+     let b : HandSnapshot :=
+      { standing := Tile37Counts.ofList
+          ([.normal (.suited .man 4)] ++ ((Tile.all.drop 9).take 9).map Tile37.normal),
+        fixedMelds := [redChi] }
+     match HandSnapshotKey37.encode a, HandSnapshotKey37.encode b with
+     | .ok x, .ok y => x != y && roundTrips a && roundTrips b
+     | _, _ => false) = true := by
+  native_decide
+
+example :
+    (match HandSnapshotKey37.encode
+      { standing := standing 12, fixedMelds := [] } with
     | .error (.invalidHandTotal 12) => true
     | _ => false) = true ∧
-    (match MeldAwareHandKey.encode
-      { standing := Tile37Counts.ofNormalizedList [.honor Honor.east]
-        fixedMelds := fourKans ++ [.ankan (.honor Honor.white)] } with
-    | .error (.invalidMeldCount 5) => true
-    | _ => false) = true ∧
-    (match MeldAwareHandKey.decode ⟨-1⟩ with
+    (match HandSnapshotKey37.decode ⟨-1⟩ with
     | .error (.keyOutOfRange (-1)) => true
+    | _ => false) = true ∧
+    (match HandSnapshotKey37.decode ⟨Int.ofNat HandSnapshotKey37.keyMax⟩ with
+    | .error (.keyOutOfRange _) => true
     | _ => false) = true := by
   native_decide
 
 example :
-    (let hand := Tile37Counts.ofNormalizedList
-      (List.replicate 4 (.suited .man 0) ++ (Tile.all.drop 3).take 6)
-     let meld := chi123 ⟨0, by decide⟩
-     let key := meldKeyOffset 1 false +
-       fixedComboRank [meld.index] * countDigitsExactly Tile.all 10 +
-         vectorRank hand.normalized 10
-     match MeldAwareHandKey.decode ⟨Int.ofNat key⟩ with
-     | .error (.invalidPhysicalCapacity tile 5) =>
-         tile == .normal (.suited .man 0)
+    (let input : HandSnapshot :=
+      { standing := Tile37Counts.ofList
+          ([.akaFive .man] ++ ((Tile.all.drop 9).take 9).map Tile37.normal),
+        fixedMelds := [redChi] }
+     match HandSnapshotKey37.encode input with
+     | .error (.invalidPhysicalCapacity (.akaFive .man) 2) => true
      | _ => false) = true := by
   native_decide
 
 example :
-    (match MeldAwareHandKey.encode
-      { standing := Tile37Counts.ofList
-          ([.akaFive .man] ++ ((Tile.all.drop 1).take 12).map Tile37.normal)
-        fixedMelds := [] } with
-    | .error (.redTileUnsupported (.akaFive .man)) => true
-    | _ => false) = true := by
+    (let bad := FixedMeld.withTiles (.ankan (.honor 0)) (Multiset.ofList [.akaFive .man])
+     match HandSnapshotKey37.encode { standing := standing 10, fixedMelds := [bad] } with
+     | .error .invalidMeldComposition => true
+     | _ => false) = true := by
   native_decide
-
-def redChiMeld : FixedMeld :=
-  .chiWithTiles
-    ⟨.man, ⟨2, by decide⟩⟩
-    ⟨2, by decide⟩
-    (Multiset.ofList
-      [ .normal (.suited .man ⟨2, by decide⟩)
-      , .normal (.suited .man ⟨3, by decide⟩)
-      , .akaFive .man ])
 
 example :
-    (match MeldAwareHandKey.encode
-      { standing := oneMeldStanding, fixedMelds := [redChiMeld] } with
-    | .error (.redTileUnsupported (.akaFive .man)) => true
+    (match HandSnapshotKey37.decode ⟨19285627902410⟩ with
+    | .error (.invalidRedLocation .man 2) => true
     | _ => false) = true := by
   native_decide
 
-/-- info: Except.ok 89285314363 -/
+/-- info: Except.ok 19285627902408 -/
 #guard_msgs in
-#eval (TileCountsKey.encode (TileCounts.ofList (Tile.all.take 13))).map TileCountsKey.value
+#eval (HandSnapshotKey37.encode
+  { standing := Tile37Counts.ofNormalizedList (Tile.all.take 13), fixedMelds := [] }).map
+    HandSnapshotKey37.value
 
-/-- info: Except.ok 425821417872 -/
+/-- info: Except.ok 3838404991249 -/
 #guard_msgs in
-#eval
-  let hand := Tile37Counts.ofNormalizedList (Tile.all.drop 3 |>.take 10)
-  let meld := FixedMeld.chi ⟨.man, ⟨0, by decide⟩⟩ ⟨0, by decide⟩
-  (MeldAwareHandKey.encode { standing := hand, fixedMelds := [meld] }).map MeldAwareHandKey.value
+#eval (HandSnapshotKey37.encode
+  { standing := Tile37Counts.ofList
+      (.akaFive .man :: ((Tile.all.drop 9).take 12).map Tile37.normal),
+    fixedMelds := [] }).map HandSnapshotKey37.value
 
-/-- info: Except.ok true -/
+/-- info: Except.ok 95117678369282 -/
 #guard_msgs in
-#eval
-  let counts := TileCounts.ofList (Tile.all.take 13)
-  ((TileCountsKey.encode counts).bind TileCountsKey.decode).map fun decoded =>
-    Tile.all.all fun tile => decoded tile == counts tile
+#eval (HandSnapshotKey37.encode { standing := standing 10, fixedMelds := [redChi] }).map
+  HandSnapshotKey37.value
 
-/-- info: Except.ok (true, true) -/
-#guard_msgs in
-#eval
-  let hand := Tile37Counts.ofNormalizedList (Tile.all.drop 3 |>.take 10)
-  let meld := FixedMeld.chi ⟨.man, ⟨0, by decide⟩⟩ ⟨0, by decide⟩
-  let input : HandSnapshot := { standing := hand, fixedMelds := [meld] }
-  ((MeldAwareHandKey.encode input).bind MeldAwareHandKey.decode).map fun decoded =>
-    (Tile.all.all (fun tile =>
-        decoded.standing (.normal tile) == hand (.normal tile)),
-     decoded.fixedMelds == [meld])
+example :
+    (let a : HandSnapshot :=
+        { standing := Tile37Counts.ofList
+            ([.akaFive .man, .akaFive .man] ++ ((Tile.all.drop 9).take 11).map Tile37.normal),
+          fixedMelds := [] }
+     match HandSnapshotKey37.encode a with
+     | .error (.invalidHandCount (.akaFive .man) 2) => true
+     | _ => false) = true := by
+  native_decide
