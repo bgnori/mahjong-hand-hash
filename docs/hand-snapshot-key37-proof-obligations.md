@@ -129,7 +129,7 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
 - 負値、`keyMax`、符号付き64-bit上限超過のdecode拒否
 - `keyMax ≤ fixedKeyLimit`と現在の`keyMax`値
 - 全403個の固定面子indexに対する`FixedMeld.ofIndex`と`FixedMeld.index`の往復、
-  形状indexの範囲・単射性、および`FixedMeld.ofIndex`の形状からindexへの逆変換
+  形状indexの範囲・単射性、および形状indexから通常牌構成の面子への逆変換
 - meld数ごとのoffsetの再帰式、13枚相当／14枚相当の開始位置、
   14枚相当区間から次meld数への連続性、`meldKeyMax`と全meld区間終端の一致
 - 各スートの赤牌位置が6未満であることと、合成位置が216未満であること
@@ -156,15 +156,14 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
 - 固定面子sortがindex昇順で元の面子の順列であること、および4面子以下では
   そのindex列のrankが範囲内であり、unrankによって元のindex列に戻ること
 - 有効入力に対する内部関数`meldedHandEncodeNat`の成功
+- 各基底区間への探索と、区間内順位からの`meldedHandDecodeBase`の復元。
+  有効入力の基底順位は、正規化済み手牌と整列済みの通常牌構成面子に戻る
 
 これらの証明は、encodeが成功した場合の安全性・復元性と、decodeの正準往復を
 保証する。一方、有効入力すべてに対するencode成功はまだ証明していない。
-また、カウント列の性質は列数0〜34・合計0〜14の範囲で証明したが、
-`vectorRank`／`vectorDigitsUnrank`と`countsFromDigits`の逆性を
-`meldedHandEncodeNat`／`meldedHandDecodeBase`へ接続する証明、
-複数スートの赤牌の連続適用が成功して元の牌姿を復元することや、
-復元前の正規化済み固定面子がdecode結果と一致することの証明、
-および順位範囲が各基底区間を完全に埋めることは未証明である。
+また、基底順位の復元結果に赤牌位置を連続適用して元の牌姿を復元することと、
+その結果を公開encode／decodeの検査に接続すること、および順位範囲の完全性を
+基底区間全体へ接続することは未証明である。
 DPとの有限域照合は、それらの順位関数の逆性やencode全域性を含まない。
 したがって、
 下記の永続化条件は未達であり、`hand_key`の長期保存はまだ許可されない。

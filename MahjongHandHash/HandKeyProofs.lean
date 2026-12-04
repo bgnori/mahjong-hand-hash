@@ -829,6 +829,11 @@ theorem fixedMeld_ofIndex_shape_roundtrip (shape : FixedMeldShape) :
   revert shape
   native_decide
 
+theorem fixedMeld_ofIndex_ofShape_roundtrip (shape : FixedMeldShape) :
+    FixedMeld.ofIndex shape.index = some (FixedMeld.ofShape shape) := by
+  revert shape
+  native_decide
+
 theorem FixedMeldShape.index_lt_403 (shape : FixedMeldShape) :
     shape.index < 403 := by
   cases shape with
@@ -2315,6 +2320,234 @@ theorem fixedComboUnrank_sorted_fixedMelds_roundtrip
   have hround := fixedComboUnrank_sorted_roundtrip indices
     (by rw [hlen]; exact hcount) hsorted hrange
   simpa [indices, hlen] using hround
+
+theorem meldedHandDecodeBase_decodeSegment_ranked_valid
+    (input : HandSnapshot) (key : Int)
+    (hvalid : input.validForKey37 = .ok ()) :
+    let sorted := sortFixedMelds input.fixedMelds
+    let handCount := countDigitsExactly Tile.all input.standing.total
+    let fixedRank := fixedComboRank (sorted.map FixedMeld.index)
+    let handRank := vectorRank input.normalizedStanding input.standing.total
+    meldedHandDecodeBase.decodeSegment key input.fixedMeldCount input.standing.total
+      handCount (fixedComboCount input.fixedMeldCount)
+      (fixedRank * handCount + handRank) =
+        .ok { standing := Tile37Counts.fromNormalized input.normalizedStanding,
+              fixedMelds := sorted.map (fun meld => FixedMeld.ofShape meld.shape) } := by
+  dsimp only
+  let sorted := sortFixedMelds input.fixedMelds
+  let handCount := countDigitsExactly Tile.all input.standing.total
+  let fixedRank := fixedComboRank (sorted.map FixedMeld.index)
+  let handRank := vectorRank input.normalizedStanding input.standing.total
+  have hrank := validForKey37_normalizedStanding_rank_roundtrip input hvalid
+  have hhand : handRank < handCount := hrank.1
+  have hcount : input.fixedMelds.length ≤ 4 :=
+    validForKey37_success_meld_count input hvalid
+  have hfixed : fixedRank < fixedComboCount input.fixedMeldCount := by
+    simpa [fixedRank, sorted, HandSnapshot.fixedMeldCount] using
+      fixedComboRank_sorted_fixedMelds_bound input.fixedMelds hcount
+  have hunrank :
+      fixedComboUnrank input.fixedMeldCount fixedRank =
+        some (sorted.map FixedMeld.index) := by
+    simpa [fixedRank, sorted, HandSnapshot.fixedMeldCount] using
+      fixedComboUnrank_sorted_fixedMelds_roundtrip input.fixedMelds hcount
+  have hdiv : (fixedRank * handCount + handRank) / handCount = fixedRank := by
+    rw [Nat.mul_comm fixedRank handCount, Nat.mul_add_div (by omega)]
+    simp [Nat.div_eq_of_lt hhand]
+  have hmod : (fixedRank * handCount + handRank) % handCount = handRank := by
+    rw [Nat.mul_comm fixedRank handCount, Nat.mul_add_mod]
+    exact Nat.mod_eq_of_lt hhand
+  have hmelds :
+      (sorted.map FixedMeld.index).map FixedMeld.ofIndex =
+        (sorted.map (fun meld => FixedMeld.ofShape meld.shape)).map some := by
+    simp [List.map_map, FixedMeld.index, fixedMeld_ofIndex_ofShape_roundtrip]
+  change meldedHandDecodeBase.decodeSegment key input.fixedMeldCount
+    input.standing.total handCount (fixedComboCount input.fixedMeldCount)
+    (fixedRank * handCount + handRank) = _
+  simp [meldedHandDecodeBase.decodeSegment, hdiv, hmod, Nat.not_le_of_gt hfixed,
+    hunrank, hmelds, hrank.2, handRank, FixedMeld.index,
+    fixedMeld_ofIndex_ofShape_roundtrip, Function.comp_def, sorted]
+  rfl
+
+theorem meldKeyOffset_mono : Monotone (fun count => meldKeyOffset count false) := by
+  apply monotone_nat_of_le_succ
+  intro count
+  rw [meldKeyOffset_thirteen_fourteen_step]
+  omega
+
+theorem meldedHandDecodeBase_find_segment
+    (key : Int) (target rank : Nat) (base14 : Bool)
+    (htarget : target < 5)
+    (hrank : rank <
+      countDigitsExactly Tile.all (if base14 then 14 - 3 * target else 13 - 3 * target) *
+        fixedComboCount target) :
+    meldedHandDecodeBase.find key (meldKeyOffset target base14 + rank) 0 0 =
+      meldedHandDecodeBase.decodeSegment key target
+        (if base14 then 14 - 3 * target else 13 - 3 * target)
+        (countDigitsExactly Tile.all (if base14 then 14 - 3 * target else 13 - 3 * target))
+        (fixedComboCount target) rank := by
+  have hstart : meldKeyOffset target false ≤ meldKeyOffset target base14 := by
+    cases base14
+    · rfl
+    · rw [meldKeyOffset_fourteen_starts_after_thirteen]
+      omega
+  have hsearch :
+      ∀ distance start, start + distance = target →
+        meldedHandDecodeBase.find key (meldKeyOffset target base14 + rank)
+          start (meldKeyOffset start false) =
+        meldedHandDecodeBase.decodeSegment key target
+          (if base14 then 14 - 3 * target else 13 - 3 * target)
+          (countDigitsExactly Tile.all
+            (if base14 then 14 - 3 * target else 13 - 3 * target))
+          (fixedComboCount target) rank := by
+    intro distance
+    induction distance with
+    | zero =>
+        intro start heq
+        have : start = target := by omega
+        subst start
+        rw [meldedHandDecodeBase.find.eq_1]
+        cases base14 with
+        | false =>
+            simp only [Bool.false_eq_true, ↓reduceIte] at hrank ⊢
+            have hbelow :
+                meldKeyOffset target false + rank <
+                  meldKeyOffset target false +
+                    countDigitsExactly Tile.all (13 - 3 * target) *
+                      fixedComboCount target := by omega
+            simp only [Nat.not_le_of_gt htarget, hbelow, ↓reduceIte, Nat.add_sub_cancel_left]
+        | true =>
+            simp only [↓reduceIte] at hrank ⊢
+            rw [meldKeyOffset_fourteen_starts_after_thirteen]
+            have hnot :
+                ¬(meldKeyOffset target false +
+                    countDigitsExactly Tile.all (13 - 3 * target) *
+                      fixedComboCount target + rank <
+                  meldKeyOffset target false +
+                    countDigitsExactly Tile.all (13 - 3 * target) *
+                      fixedComboCount target) := by omega
+            have hbelow :
+                meldKeyOffset target false +
+                    countDigitsExactly Tile.all (13 - 3 * target) *
+                      fixedComboCount target + rank <
+                  meldKeyOffset target false +
+                    countDigitsExactly Tile.all (13 - 3 * target) *
+                      fixedComboCount target +
+                    countDigitsExactly Tile.all (14 - 3 * target) *
+                      fixedComboCount target := by omega
+            simp only [Nat.not_le_of_gt htarget, hnot, hbelow, ↓reduceIte]
+            congr 1
+            omega
+    | succ distance ih =>
+        intro start heq
+        have hnext : start + 1 ≤ target := by omega
+        have hnextOffset := meldKeyOffset_mono hnext
+        change meldKeyOffset (start + 1) false ≤ meldKeyOffset target false at hnextOffset
+        have hstep := meldKeyOffset_thirteen_fourteen_step start
+        have hskip :
+            meldKeyOffset start false +
+                countDigitsExactly Tile.all (13 - 3 * start) * fixedComboCount start +
+                countDigitsExactly Tile.all (14 - 3 * start) * fixedComboCount start ≤
+              meldKeyOffset target base14 + rank := by omega
+        rw [meldedHandDecodeBase.find.eq_1]
+        have hstartLt : start < 5 := by omega
+        have hnot13 :
+            ¬(meldKeyOffset target base14 + rank <
+              meldKeyOffset start false +
+                countDigitsExactly Tile.all (13 - 3 * start) * fixedComboCount start) := by omega
+        have hnot14 :
+            ¬(meldKeyOffset target base14 + rank <
+              meldKeyOffset start false +
+                countDigitsExactly Tile.all (13 - 3 * start) * fixedComboCount start +
+                countDigitsExactly Tile.all (14 - 3 * start) * fixedComboCount start) := by omega
+        simp only [Nat.not_le_of_gt hstartLt, hnot13, hnot14, ↓reduceIte]
+        rw [← hstep]
+        exact ih (start + 1) (by omega)
+  simpa [meldKeyOffset] using hsearch target 0 (by omega)
+
+theorem meldedHandDecodeBase_segment
+    (target rank : Nat) (base14 : Bool)
+    (htarget : target < 5)
+    (hrank : rank <
+      countDigitsExactly Tile.all (if base14 then 14 - 3 * target else 13 - 3 * target) *
+        fixedComboCount target) :
+    meldedHandDecodeBase (Int.ofNat (meldKeyOffset target base14 + rank)) =
+      meldedHandDecodeBase.decodeSegment
+        (Int.ofNat (meldKeyOffset target base14 + rank)) target
+        (if base14 then 14 - 3 * target else 13 - 3 * target)
+        (countDigitsExactly Tile.all (if base14 then 14 - 3 * target else 13 - 3 * target))
+        (fixedComboCount target) rank := by
+  have hnext := meldKeyOffset_mono (show target + 1 ≤ 5 by omega)
+  change meldKeyOffset (target + 1) false ≤ meldKeyOffset 5 false at hnext
+  have hstep := meldKeyOffset_thirteen_fourteen_step target
+  have hlimit : meldKeyOffset target base14 + rank < meldKeyMax := by
+    rw [meldKeyMax_eq_after_all_meld_counts]
+    cases base14 with
+    | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte] at hrank
+        omega
+    | true =>
+        simp only [↓reduceIte] at hrank
+        rw [meldKeyOffset_fourteen_starts_after_thirteen]
+        omega
+  simp only [meldedHandDecodeBase, ↓reduceIte,
+    Int.ofNat_eq_natCast, Int.toNat_natCast, Nat.not_le_of_gt hlimit]
+  exact meldedHandDecodeBase_find_segment _ target rank base14 htarget hrank
+
+theorem meldedHandDecodeBase_ranked_valid
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ()) :
+    let sorted := sortFixedMelds input.fixedMelds
+    let handCount := countDigitsExactly Tile.all input.standing.total
+    let fixedRank := fixedComboRank (sorted.map FixedMeld.index)
+    let handRank := vectorRank input.normalizedStanding input.standing.total
+    let base14 := decide (input.standing.total = 14 - 3 * input.fixedMeldCount)
+    meldedHandDecodeBase (Int.ofNat
+      (meldKeyOffset input.fixedMeldCount base14 + fixedRank * handCount + handRank)) =
+        .ok { standing := Tile37Counts.fromNormalized input.normalizedStanding,
+              fixedMelds := sorted.map (fun meld => FixedMeld.ofShape meld.shape) } := by
+  dsimp only
+  let sorted := sortFixedMelds input.fixedMelds
+  let handCount := countDigitsExactly Tile.all input.standing.total
+  let fixedRank := fixedComboRank (sorted.map FixedMeld.index)
+  let handRank := vectorRank input.normalizedStanding input.standing.total
+  let base14 := decide (input.standing.total = 14 - 3 * input.fixedMeldCount)
+  have hcount : input.fixedMeldCount ≤ 4 :=
+    validForKey37_success_meld_count input hvalid
+  have htotal := validForKey37_success_hand_total input hvalid
+  have hhand : handRank < handCount :=
+    (validForKey37_normalizedStanding_rank_roundtrip input hvalid).1
+  have hfixed : fixedRank < fixedComboCount input.fixedMeldCount := by
+    simpa [fixedRank, sorted, HandSnapshot.fixedMeldCount] using
+      fixedComboRank_sorted_fixedMelds_bound input.fixedMelds
+        (by simpa [HandSnapshot.fixedMeldCount] using hcount)
+  have hrank :
+      fixedRank * handCount + handRank <
+        handCount * fixedComboCount input.fixedMeldCount := by
+    calc
+      _ < fixedRank * handCount + handCount := Nat.add_lt_add_left hhand _
+      _ = (fixedRank + 1) * handCount := by rw [Nat.add_mul, Nat.one_mul]
+      _ ≤ fixedComboCount input.fixedMeldCount * handCount :=
+        Nat.mul_le_mul_right handCount (by omega)
+      _ = _ := Nat.mul_comm _ _
+  have htotalSelect :
+      (if base14 then 14 - 3 * input.fixedMeldCount else
+        13 - 3 * input.fixedMeldCount) = input.standing.total := by
+    by_cases h : input.standing.total = 14 - 3 * input.fixedMeldCount
+    · simp [base14, h]
+    · simp [base14, h]
+      rcases htotal with h13 | h14
+      · exact h13.symm
+      · exact (h h14).elim
+  have hdecode := meldedHandDecodeBase_segment input.fixedMeldCount
+    (fixedRank * handCount + handRank) base14 (by omega)
+    (by simpa [htotalSelect, handCount] using hrank)
+  rw [htotalSelect] at hdecode
+  have hsegment := meldedHandDecodeBase_decodeSegment_ranked_valid input
+    (Int.ofNat (meldKeyOffset input.fixedMeldCount base14 +
+      (fixedRank * handCount + handRank))) hvalid
+  change meldedHandDecodeBase (Int.ofNat
+    (meldKeyOffset input.fixedMeldCount base14 + fixedRank * handCount + handRank)) = _
+  rw [Nat.add_assoc, hdecode]
+  exact hsegment
 
 theorem fixedComboUnrank_go_rank_facts
     (minimum remaining rank : Nat) (output : List Nat)
