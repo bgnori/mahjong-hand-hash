@@ -17,6 +17,49 @@ theorem TileCounts.total_eq_tileAll_sum (counts : TileCounts) :
   change Tile.all.toFinset.sum counts = _
   exact (List.sum_toFinset counts tileAll_nodup).symm
 
+theorem tile37All_nodup : Tile37.all.Nodup := by
+  decide
+
+theorem Tile37Counts.total_eq_tile37All_sum (counts : Tile37Counts) :
+    counts.total = (Tile37.all.map counts).sum := by
+  unfold Tile37Counts.total
+  change Tile37.all.toFinset.sum counts = _
+  exact (List.sum_toFinset counts tile37All_nodup).symm
+
+theorem Tile37Counts.normalized_total (counts : Tile37Counts) :
+    counts.normalized.total = counts.total := by
+  have hperm :
+      Tile37.all.Perm (Tile.all.map Tile37.normal ++ Suit.all.map Tile37.akaFive) := by
+    decide
+  have htotal :
+      counts.total = (Tile.all.map (fun tile => counts (.normal tile))).sum +
+        (Suit.all.map (fun suit => counts (.akaFive suit))).sum := by
+    rw [Tile37Counts.total_eq_tile37All_sum]
+    have h := (hperm.map counts).sum_eq
+    simpa [List.map_append, List.map_map, List.sum_append, Function.comp_def] using h
+  have hnormalized (tile : Tile) :
+      counts.normalized tile = counts (.normal tile) +
+        ∑ suit : Suit, if tile = Tile.suited suit 4 then counts (.akaFive suit) else 0 := by
+    cases tile with
+    | honor rank => simp [Tile37Counts.normalized]
+    | suited suit rank =>
+        by_cases h : rank.val = 4
+        · have hrank : rank = 4 := Fin.ext h
+          subst rank
+          simp [Tile37Counts.normalized]
+        · have hrank : rank ≠ 4 := fun eq => h (congrArg Fin.val eq)
+          simp [Tile37Counts.normalized, h, hrank]
+  unfold TileCounts.total
+  simp_rw [hnormalized, Finset.sum_add_distrib]
+  rw [Finset.sum_comm]
+  simp only [Fintype.sum_ite_eq']
+  rw [htotal]
+  change (Tile.all.toFinset.sum fun tile => counts (.normal tile)) +
+    (Suit.all.toFinset.sum fun suit => counts (.akaFive suit)) = _
+  rw [← List.sum_toFinset _ tileAll_nodup]
+  have hsuit : Suit.all.Nodup := by decide
+  rw [← List.sum_toFinset _ hsuit]
+
 private theorem list_sum_if_eq
     {α : Type} [DecidableEq α] (values : List α) (target : α)
     (weight : α → Nat) (hnodup : values.Nodup) (hmem : target ∈ values) :
@@ -1525,6 +1568,45 @@ theorem countsFromDigits_tileCounts_rank_roundtrip
     (fun tile _ => hcounts tile)]
   exact countsFromDigits_tileAll_map counts
 
+theorem validForKey37_meldedHandEncodeNat_success
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ()) :
+    ∃ rank, meldedHandEncodeNat input = .ok rank := by
+  simp [meldedHandEncodeNat, rankValidHandSnapshot, hvalid]
+
+theorem validForKey37_normalizedStanding_rank_roundtrip
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ()) :
+    vectorRank input.normalizedStanding input.standing.total <
+        countDigitsExactly Tile.all input.standing.total ∧
+      countsFromDigits
+        (vectorDigitsUnrank input.standing.total
+          (vectorRank input.normalizedStanding input.standing.total)) =
+            input.normalizedStanding := by
+  have htotal : input.standing.total < 15 := by
+    have h := validForKey37_success_hand_total input hvalid
+    rcases h with h | h <;> omega
+  have hnormalizedTotal : input.normalizedStanding.total = input.standing.total :=
+    Tile37Counts.normalized_total input.standing
+  have hcounts : ∀ tile, input.normalizedStanding tile < 5 := by
+    intro tile
+    have hcapacity := Tile37Counts.normalized_le_four input.standing
+      (fun identity => validForKey37_success_standing_capacity input identity hvalid) tile
+    change input.normalizedStanding tile ≤ 4 at hcapacity
+    omega
+  have hsum : (Tile.all.map input.normalizedStanding).sum = input.standing.total := by
+    rw [← TileCounts.total_eq_tileAll_sum, hnormalizedTotal]
+  have hrank := vectorDigitsUnrankCount_roundtrip 34
+    (Tile.all.map input.normalizedStanding) input.standing.total
+    (by omega) htotal (by simp [Tile.all_length]) hsum
+    (by
+      intro digit hmem
+      obtain ⟨tile, _, rfl⟩ := List.mem_map.mp hmem
+      exact hcounts tile)
+  constructor
+  · simpa [vectorRank, countDigitsExactly, Tile.all_length] using hrank.1
+  · rw [← hnormalizedTotal]
+    exact countsFromDigits_tileCounts_rank_roundtrip input.normalizedStanding
+      (by rw [hnormalizedTotal]; exact htotal) hcounts
+
 theorem fixedWays_matches_boundedCombinationDP :
     (List.range 404).all (fun first =>
       (List.range 5).all (fun remaining =>
@@ -2103,6 +2185,37 @@ theorem sortFixedMelds_length (melds : List FixedMeld) :
   rw [hfold]
   simp
 
+private theorem insertFixedMeld_perm (meld : FixedMeld) (melds : List FixedMeld) :
+    (insertFixedMeld meld melds).Perm (meld :: melds) := by
+  induction melds with
+  | nil => exact List.Perm.refl _
+  | cons first rest ih =>
+      unfold insertFixedMeld
+      split
+      · exact List.Perm.refl _
+      · exact (ih.cons first).trans (List.Perm.swap meld first rest)
+
+theorem sortFixedMelds_perm (melds : List FixedMeld) :
+    (sortFixedMelds melds).Perm melds := by
+  have hfold :
+      ∀ pending sorted : List FixedMeld,
+        (pending.foldl
+          (fun result meld => insertFixedMeld meld result) sorted).Perm
+          (pending ++ sorted) := by
+    intro pending
+    induction pending with
+    | nil =>
+        intro sorted
+        exact List.Perm.refl _
+    | cons meld rest ih =>
+        intro sorted
+        simp only [List.foldl_cons, List.cons_append]
+        exact (ih (insertFixedMeld meld sorted)).trans
+          (((insertFixedMeld_perm meld sorted).append_left rest).trans
+            List.perm_middle)
+  unfold sortFixedMelds
+  simpa using hfold melds []
+
 theorem fixedComboRank_sorted_fixedMelds_bound
     (melds : List FixedMeld) (hcount : melds.length ≤ 4) :
     fixedComboRank ((sortFixedMelds melds).map FixedMeld.index) <
@@ -2130,6 +2243,24 @@ theorem fixedComboRank_sorted_fixedMelds_bound
   simpa [hsortedLength] using
     fixedComboRankFrom_sorted_bound 0 (sorted.map FixedMeld.index)
       hsortedBound hsorted hrange hminimum
+
+theorem fixedComboUnrank_sorted_fixedMelds_roundtrip
+    (melds : List FixedMeld) (hcount : melds.length ≤ 4) :
+    fixedComboUnrank melds.length
+      (fixedComboRank ((sortFixedMelds melds).map FixedMeld.index)) =
+        some ((sortFixedMelds melds).map FixedMeld.index) := by
+  let indices := (sortFixedMelds melds).map FixedMeld.index
+  have hlen : indices.length = melds.length := by
+    simp [indices, sortFixedMelds_length]
+  have hsorted : List.Pairwise (· ≤ ·) indices := by
+    simpa [indices, List.pairwise_map] using sortFixedMelds_index_pairwise melds
+  have hrange : ∀ index ∈ indices, index < 403 := by
+    intro index hmem
+    obtain ⟨meld, _, rfl⟩ := List.mem_map.mp hmem
+    exact FixedMeldShape.index_lt_403 meld.shape
+  have hround := fixedComboUnrank_sorted_roundtrip indices
+    (by rw [hlen]; exact hcount) hsorted hrange
+  simpa [indices, hlen] using hround
 
 theorem fixedComboUnrank_go_rank_facts
     (minimum remaining rank : Nat) (output : List Nat)

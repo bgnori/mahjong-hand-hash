@@ -144,14 +144,17 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
   およびvalid rankのunrank結果を再rankすると元rankになること。
   `TileCounts.total`と`Tile.all`上の列和の一致、`countsFromDigits`の復元性、
   およびtile count vectorのrank→unrank→`countsFromDigits`往復も証明済み。
+  赤牌を含む37種カウントの正規化は総枚数を保ち、有効入力の手牌については
+  実際の`standing.total`を使ったrankの範囲と正規化カウントの復元も成立する。
   さらに`fixedWays`と独立したbounded-combination DPとの照合と、
   最小indexで分ける組合せ数の再帰式
 - 固定面子unrankが探索する各候補blockの総和が組合せ数に一致すること
 - 固定面子unrankのgreedy選択がrank残差を正しいblock内へ分解すること
 - 固定面子数0〜4において、rank範囲内ならunrankが成功し、rankへ戻ること
 - 固定面子indexが整列済みで0〜402の組について、rank後のunrankが元の組に戻ること
-- 固定面子sortがindex昇順であること、要素数を保つこと、およびその出力rankが
-  4面子以下で必ず範囲内になること
+- 固定面子sortがindex昇順で元の面子の順列であること、および4面子以下では
+  そのindex列のrankが範囲内であり、unrankによって元のindex列に戻ること
+- 有効入力に対する内部関数`meldedHandEncodeNat`の成功
 
 これらの証明は、encodeが成功した場合の安全性・復元性と、decodeの正準往復を
 保証する。一方、有効入力すべてに対するencode成功はまだ証明していない。
