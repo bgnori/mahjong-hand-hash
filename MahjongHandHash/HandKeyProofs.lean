@@ -1,11 +1,76 @@
 module
 
 public import MahjongHandHash.HandKey
+public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 public meta import MahjongHandHash.HandKey
 
 @[expose] public section
 
 namespace MahjongDomain
+
+theorem tileAll_nodup : Tile.all.Nodup := by
+  decide
+
+theorem TileCounts.total_eq_tileAll_sum (counts : TileCounts) :
+    counts.total = (Tile.all.map counts).sum := by
+  unfold TileCounts.total
+  change Tile.all.toFinset.sum counts = _
+  exact (List.sum_toFinset counts tileAll_nodup).symm
+
+private theorem list_sum_if_eq
+    {α : Type} [DecidableEq α] (values : List α) (target : α)
+    (weight : α → Nat) (hnodup : values.Nodup) (hmem : target ∈ values) :
+    (values.map fun value =>
+      if value = target then weight value else 0).sum = weight target := by
+  induction values with
+  | nil => simp at hmem
+  | cons first rest ih =>
+      rcases List.nodup_cons.mp hnodup with ⟨hnot, hrest⟩
+      by_cases heq : first = target
+      · subst first
+        have hrestZero :
+            (rest.map fun value =>
+              if value = target then weight value else 0).sum = 0 := by
+          apply List.sum_eq_zero
+          intro value hvalue
+          obtain ⟨item, hitem, rfl⟩ := List.mem_map.mp hvalue
+          have hitemNe : item ≠ target := by
+            intro heq
+            apply hnot
+            simpa [heq] using hitem
+          simp [hitemNe]
+        simp [hrestZero]
+      · have hmemRest : target ∈ rest := by
+          rcases List.mem_cons.mp hmem with heq' | hmemRest
+          · exact (heq heq'.symm).elim
+          · exact hmemRest
+        have hsumRest := ih hrest hmemRest
+        simp [heq, hsumRest]
+
+private theorem list_zip_self_eq_map
+    {α : Type} (values : List α) :
+    values.zip values = values.map fun value => (value, value) := by
+  induction values with
+  | nil => rfl
+  | cons head tail ih => simp [ih]
+
+theorem countsFromDigits_tileAll_map (counts : TileCounts) :
+    countsFromDigits (Tile.all.map counts) = counts := by
+  funext target
+  unfold countsFromDigits
+  rw [TileCounts.ofList_apply]
+  rw [List.count_flatMap]
+  have hzip :
+      Tile.all.zip (Tile.all.map counts) =
+        Tile.all.map fun tile => (tile, counts tile) := by
+    rw [List.zip_map_right, list_zip_self_eq_map]
+    rfl
+  rw [hzip]
+  change (Tile.all.map fun tile =>
+    List.count target (List.replicate (counts tile) tile)).sum = counts target
+  simp only [List.count_replicate]
+  simp only [beq_iff_eq]
+  rw [list_sum_if_eq Tile.all target counts tileAll_nodup (Tile.mem_all target)]
 
 def boundedVectorCountRow (previous : List Nat) (maxTotal : Nat) : List Nat :=
   (List.range (maxTotal + 1)).map fun total =>
@@ -1249,6 +1314,17 @@ theorem vectorRank_unrank_tileCounts
   unfold vectorDigitsUnrank vectorRank
   rw [Tile.all_length]
   exact congrArg Prod.fst hdigits.2
+
+theorem countsFromDigits_tileCounts_rank_roundtrip
+    (counts : TileCounts) (htotal : counts.total < 15)
+    (hcounts : ∀ tile, counts tile < 5) :
+    countsFromDigits
+      (vectorDigitsUnrank counts.total (vectorRank counts counts.total)) =
+        counts := by
+  rw [vectorRank_unrank_tileCounts counts counts.total htotal
+    (TileCounts.total_eq_tileAll_sum counts)
+    (fun tile _ => hcounts tile)]
+  exact countsFromDigits_tileAll_map counts
 
 theorem fixedWays_matches_boundedCombinationDP :
     (List.range 404).all (fun first =>
