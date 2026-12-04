@@ -118,15 +118,30 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
 補助的に有限範囲を`native_decide`等で確認してもよいが、有限例の列挙を
 全域証明と取り違えない。
 
-現在、`MahjongHandHash/HandKeyProofs.lean`では次の補助性質をLeanで証明している。
+現在、`MahjongHandHash/HandKeyProofs.lean`では次の性質をLeanで証明している。
 
-- `HandSnapshot.same`と`HandSnapshot.Equivalent`の一致
-- `HandSnapshotKey37.keyMax ≤ fixedKeyLimit`と現在の`keyMax`値
-- 全403個の固定面子形状indexに対する`FixedMeld.ofIndex`と`FixedMeld.index`の往復
+- `HandSnapshot.same`と`HandSnapshot.Equivalent`の一致、および固定面子順序に対する
+  妥当性検査の不変性
+- `validForKey37`成功と、面子数・手牌合計・面子構成・手牌容量・物理占有容量の
+  明示的条件との同値
+- 成功したencodeの入力妥当性、decode復元、同値性、単射性、キー範囲
+- decode成功時の妥当性、再encodeによる元キー復元、encode成功、キー範囲
+- 負値、`keyMax`、符号付き64-bit上限超過のdecode拒否
+- `keyMax ≤ fixedKeyLimit`と現在の`keyMax`値
+- 全403個の固定面子indexに対する`FixedMeld.ofIndex`と`FixedMeld.index`の往復、
+  および形状indexの範囲
+- meld数ごとのoffsetの再帰式、13枚相当／14枚相当の開始位置、
+  `meldKeyMax`と全meld区間終端の一致
+- 各スートの赤牌位置が6未満であることと、合成位置が216未満であること
+- `countDigitsExactly`と独立したbounded-vector DPとの照合（変数数0〜34、合計0〜14）、
+  および`fixedWays`と独立したbounded-combination DPとの照合
 
-これらは個別の補助証明であり、カウント列・固定面子組の順位付け、赤牌位置、
-encode／decodeの全域性・復元性・単射性を証明したものではない。したがって、
-この証明追加だけでは下記の永続化条件を満たさず、`hand_key`の長期保存はまだ許可されない。
+これらの証明は、encodeが成功した場合の安全性・復元性と、decodeの正準往復を
+保証する。一方、有効入力すべてに対するencode成功はまだ証明していない。
+また、カウント列順位とunrank、固定面子形状組の順位とunrank、赤牌位置の適用との
+逆変換を一般に証明したものではない。DPとの有限域照合も、それらの順位関数の逆性や
+encode全域性を含まない。したがって、下記の永続化条件は未達であり、`hand_key`の
+長期保存はまだ許可されない。
 
 回帰テスト・性質テストには、少なくとも以下を含める。
 

@@ -279,9 +279,8 @@ def redLocation (input : HandSnapshot) (melds : List FixedMeld) (suit : Suit) : 
     | some index => index + 2
     | none => 0
 
-def meldedHandEncodeNat (input : HandSnapshot) :
+def rankValidHandSnapshot (input : HandSnapshot) :
     Except HandSnapshotKey37Error Nat := do
-  _ ← input.validForKey37
   let meldCount := input.fixedMeldCount
   let handTotal := input.standing.total
   let base14 := handTotal = 14 - 3 * meldCount
@@ -295,6 +294,11 @@ def meldedHandEncodeNat (input : HandSnapshot) :
   let red := redLocation input sorted .man + 6 * redLocation input sorted .pin +
     36 * redLocation input sorted .sou
   pure (base * 216 + red)
+
+def meldedHandEncodeNat (input : HandSnapshot) :
+    Except HandSnapshotKey37Error Nat := do
+  _ ← input.validForKey37
+  rankValidHandSnapshot input
 
 def meldedHandDecodeBase (key : Int) :
     Except HandSnapshotKey37Error HandSnapshot :=
@@ -369,7 +373,12 @@ def applyRedLocation (input : HandSnapshot) (suit : Suit) (location : Nat) :
           let redMeld := { meld with tiles := .cons (.akaFive suit) (meld.tiles.erase normal) }
           pure { input with fixedMelds := input.fixedMelds.set index redMeld }
 
-def meldedHandDecodeUnchecked (key : Int) :
+def validateDecodedHandSnapshot (input : HandSnapshot) :
+    Except HandSnapshotKey37Error HandSnapshot := do
+  _ ← input.validForKey37
+  pure input
+
+def meldedHandDecodeBeforeValidation (key : Int) :
     Except HandSnapshotKey37Error HandSnapshot := do
   if key < 0 ∨ key.toNat ≥ meldKeyMax * 216 then
     .error (.keyOutOfRange key)
@@ -379,34 +388,50 @@ def meldedHandDecodeUnchecked (key : Int) :
     let input ← applyRedLocation input .man (red % 6)
     let input ← applyRedLocation input .pin (red / 6 % 6)
     let input ← applyRedLocation input .sou (red / 36)
-    _ ← input.validForKey37
     pure input
 
-def HandSnapshotKey37.encode (input : HandSnapshot) :
-    Except HandSnapshotKey37Error HandSnapshotKey37 := do
-  let key ← meldedHandEncodeNat input
-  if key > fixedKeyLimit.toNat then
-    .error (.keyOutOfRange (Int.ofNat key))
-  else
-    match meldedHandDecodeUnchecked (Int.ofNat key) with
-    | .error _ => .error (.roundTripFailure (Int.ofNat key))
-    | .ok decoded =>
-        if HandSnapshot.same decoded input then
-          pure ⟨Int.ofNat key⟩
-        else
-          .error (.roundTripFailure (Int.ofNat key))
+def meldedHandDecodeUnchecked (key : Int) :
+    Except HandSnapshotKey37Error HandSnapshot := do
+  let input ← meldedHandDecodeBeforeValidation key
+  validateDecodedHandSnapshot input
+
+def reencodeDecodedHandSnapshot (key : HandSnapshotKey37) (decoded : HandSnapshot) :
+    Except HandSnapshotKey37Error HandSnapshot :=
+  match meldedHandEncodeNat decoded with
+  | .error _ => .error (.roundTripFailure key.value)
+  | .ok encoded =>
+      if encoded = key.value.toNat then pure decoded
+      else .error (.roundTripFailure key.value)
+
+def decodeHandSnapshotChecked (key : HandSnapshotKey37) :
+    Except HandSnapshotKey37Error HandSnapshot := do
+  let decoded ← meldedHandDecodeUnchecked key.value
+  reencodeDecodedHandSnapshot key decoded
 
 def HandSnapshotKey37.decode (key : HandSnapshotKey37) :
     Except HandSnapshotKey37Error HandSnapshot := do
   if key.value < 0 ∨ key.value > fixedKeyLimit then
     .error (.keyOutOfRange key.value)
   else
-    let decoded ← meldedHandDecodeUnchecked key.value
-    match meldedHandEncodeNat decoded with
-    | .error _ => .error (.roundTripFailure key.value)
-    | .ok encoded =>
-        if encoded = key.value.toNat then pure decoded
-        else .error (.roundTripFailure key.value)
+    decodeHandSnapshotChecked key
+
+def encodeRankedHandSnapshot (input : HandSnapshot) (rank : Nat) :
+    Except HandSnapshotKey37Error HandSnapshotKey37 :=
+  if rank > fixedKeyLimit.toNat then
+    .error (.keyOutOfRange (Int.ofNat rank))
+  else
+    match HandSnapshotKey37.decode ⟨Int.ofNat rank⟩ with
+    | .error _ => .error (.roundTripFailure (Int.ofNat rank))
+    | .ok decoded =>
+        if HandSnapshot.same decoded input then
+          pure ⟨Int.ofNat rank⟩
+        else
+          .error (.roundTripFailure (Int.ofNat rank))
+
+def HandSnapshotKey37.encode (input : HandSnapshot) :
+    Except HandSnapshotKey37Error HandSnapshotKey37 := do
+  let rank ← meldedHandEncodeNat input
+  encodeRankedHandSnapshot input rank
 
 namespace HandSnapshotKey37
 

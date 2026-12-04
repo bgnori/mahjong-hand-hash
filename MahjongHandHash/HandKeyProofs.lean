@@ -7,6 +7,212 @@ public meta import MahjongHandHash.HandKey
 
 namespace MahjongDomain
 
+def boundedVectorCountRow (previous : List Nat) (maxTotal : Nat) : List Nat :=
+  (List.range (maxTotal + 1)).map fun total =>
+    (List.range 5).foldl
+      (fun count digit =>
+        count + if digit ≤ total then previous.getD (total - digit) 0 else 0)
+      0
+
+def boundedVectorCountTable (varCount maxTotal : Nat) : List Nat :=
+  (List.range varCount).foldl
+    (fun previous _ => boundedVectorCountRow previous maxTotal)
+    ((List.range (maxTotal + 1)).map fun total => if total = 0 then 1 else 0)
+
+def boundedVectorCountDP (varCount total : Nat) : Nat :=
+  (boundedVectorCountTable varCount total).getD total 0
+
+def fixedCombinationCountRow (previous : List Nat) (maxCount : Nat) : List Nat :=
+  (List.range (maxCount + 1)).map fun count =>
+    (List.range (count + 1)).foldl
+      (fun total multiplicity =>
+        total + previous.getD (count - multiplicity) 0)
+      0
+
+def fixedCombinationCountTable (shapeCount maxCount : Nat) : List Nat :=
+  (List.range shapeCount).foldl
+    (fun previous _ => fixedCombinationCountRow previous maxCount)
+    ((List.range (maxCount + 1)).map fun count => if count = 0 then 1 else 0)
+
+def fixedCombinationCountDP (shapeCount count : Nat) : Nat :=
+  (fixedCombinationCountTable shapeCount count).getD count 0
+
+theorem except_bind_ok_inv
+    {ε α β : Type} {result : β} (action : Except ε α)
+    (next : α → Except ε β)
+    (h : action.bind next = .ok result) :
+    ∃ value, action = .ok value ∧ next value = .ok result := by
+  cases action with
+  | error error => simp [Except.bind] at h
+  | ok value => exact ⟨value, rfl, by simpa [Except.bind] using h⟩
+
+theorem meldedHandEncodeNat_success_valid
+    (input : HandSnapshot) (rank : Nat)
+    (h : meldedHandEncodeNat input = .ok rank) :
+    input.validForKey37 = .ok () := by
+  change input.validForKey37.bind (fun _ => rankValidHandSnapshot input) =
+    .ok rank at h
+  obtain ⟨_, hvalid, _⟩ :=
+    except_bind_ok_inv input.validForKey37
+      (fun _ => rankValidHandSnapshot input) h
+  exact hvalid
+
+theorem validForKey37_success_meld_count
+    (input : HandSnapshot)
+    (h : input.validForKey37 = .ok ()) :
+    input.fixedMeldCount ≤ 4 := by
+  by_contra hcount
+  have htooMany : input.fixedMeldCount > 4 := Nat.lt_of_not_ge hcount
+  simp [HandSnapshot.validForKey37, htooMany] at h
+
+theorem validForKey37_success_hand_total
+    (input : HandSnapshot)
+    (h : input.validForKey37 = .ok ()) :
+    input.standing.total = 13 - 3 * input.fixedMeldCount ∨
+      input.standing.total = 14 - 3 * input.fixedMeldCount := by
+  have hcount := validForKey37_success_meld_count input h
+  have hcountGuard : ¬input.fixedMeldCount > 4 := by omega
+  by_contra htotal
+  have hbad :
+      input.standing.total ≠ 13 - 3 * input.fixedMeldCount ∧
+      input.standing.total ≠ 14 - 3 * input.fixedMeldCount := by
+    constructor
+    · intro heq
+      exact htotal (.inl heq)
+    · intro heq
+      exact htotal (.inr heq)
+  simp [HandSnapshot.validForKey37, hcountGuard, hbad] at h
+
+theorem validForKey37_success_meld_composition
+    (input : HandSnapshot)
+    (h : input.validForKey37 = .ok ()) :
+    input.hasValidMeldCompositions = true := by
+  have hcount := validForKey37_success_meld_count input h
+  have hcountGuard : ¬input.fixedMeldCount > 4 := by omega
+  have htotal := validForKey37_success_hand_total input h
+  have htotalGuard :
+      ¬(input.standing.total ≠ 13 - 3 * input.fixedMeldCount ∧
+        input.standing.total ≠ 14 - 3 * input.fixedMeldCount) := by
+    rcases htotal with heq | heq <;> simp [heq]
+  by_contra hcomposition
+  have hfalse : input.hasValidMeldCompositions = false := by
+    cases hvalue : input.hasValidMeldCompositions <;> simp_all
+  simp [HandSnapshot.validForKey37, hcountGuard, htotalGuard, hfalse] at h
+
+theorem validForKey37_success_standing_capacity
+    (input : HandSnapshot) (tile : Tile37)
+    (h : input.validForKey37 = .ok ()) :
+    input.standing tile ≤ tile.capacity := by
+  have hcount := validForKey37_success_meld_count input h
+  have hcountGuard : ¬input.fixedMeldCount > 4 := by omega
+  have htotal := validForKey37_success_hand_total input h
+  have htotalGuard :
+      ¬(input.standing.total ≠ 13 - 3 * input.fixedMeldCount ∧
+        input.standing.total ≠ 14 - 3 * input.fixedMeldCount) := by
+    rcases htotal with heq | heq <;> simp [heq]
+  have hcomposition := validForKey37_success_meld_composition input h
+  unfold HandSnapshot.validForKey37 at h
+  simp [hcountGuard, htotalGuard, hcomposition] at h
+  by_contra hcapacity
+  have htooMany : tile.capacity < input.standing tile := by omega
+  have hfind :
+      Tile37.all.find? (fun candidate =>
+        decide (candidate.capacity < input.standing candidate)) = none := by
+    cases hresult : Tile37.all.find? (fun candidate =>
+      decide (candidate.capacity < input.standing candidate)) with
+    | none => rfl
+    | some candidate => simp [hresult] at h
+  have hnotFound := (List.find?_eq_none.mp hfind) tile (Tile37.mem_all tile)
+  have hpredicate : decide (tile.capacity < input.standing tile) = true :=
+    decide_eq_true htooMany
+  exact hnotFound hpredicate
+
+theorem validForKey37_success_physical_capacity
+    (input : HandSnapshot) (tile : Tile37)
+    (h : input.validForKey37 = .ok ()) :
+    input.occupiedCounts tile ≤ tile.capacity := by
+  have hcount := validForKey37_success_meld_count input h
+  have hcountGuard : ¬input.fixedMeldCount > 4 := by omega
+  have htotal := validForKey37_success_hand_total input h
+  have htotalGuard :
+      ¬(input.standing.total ≠ 13 - 3 * input.fixedMeldCount ∧
+        input.standing.total ≠ 14 - 3 * input.fixedMeldCount) := by
+    rcases htotal with heq | heq <;> simp [heq]
+  have hcomposition := validForKey37_success_meld_composition input h
+  have hstanding : ∀ candidate,
+      input.standing candidate ≤ candidate.capacity :=
+    fun candidate => validForKey37_success_standing_capacity input candidate h
+  have hstandingFind :
+      Tile37.all.find? (fun candidate =>
+        decide (candidate.capacity < input.standing candidate)) = none :=
+    (List.find?_eq_none).mpr fun candidate hmem hbad => by
+      have hbad' : candidate.capacity < input.standing candidate :=
+        of_decide_eq_true hbad
+      exact Nat.not_lt_of_ge (hstanding candidate) hbad'
+  unfold HandSnapshot.validForKey37 at h
+  simp [hcountGuard, htotalGuard, hcomposition, hstandingFind] at h
+  by_contra hcapacity
+  have htooMany : tile.capacity < input.occupiedCounts tile := by omega
+  have hfind :
+      Tile37.all.find? (fun candidate =>
+        decide (candidate.capacity < input.occupiedCounts candidate)) = none := by
+    cases hresult : Tile37.all.find? (fun candidate =>
+      decide (candidate.capacity < input.occupiedCounts candidate)) with
+    | none => rfl
+    | some candidate => simp [hresult] at h
+  have hnotFound := (List.find?_eq_none.mp hfind) tile (Tile37.mem_all tile)
+  have hpredicate : decide (tile.capacity < input.occupiedCounts tile) = true :=
+    decide_eq_true htooMany
+  exact hnotFound hpredicate
+
+theorem validForKey37_of_conditions
+    (input : HandSnapshot)
+    (hcount : input.fixedMeldCount ≤ 4)
+    (htotal :
+      input.standing.total = 13 - 3 * input.fixedMeldCount ∨
+      input.standing.total = 14 - 3 * input.fixedMeldCount)
+    (hcomposition : input.hasValidMeldCompositions = true)
+    (hstanding : ∀ tile, input.standing tile ≤ tile.capacity)
+    (hphysical : ∀ tile, input.occupiedCounts tile ≤ tile.capacity) :
+    input.validForKey37 = .ok () := by
+  have hcountGuard : ¬input.fixedMeldCount > 4 := by omega
+  have htotalGuard :
+      ¬(input.standing.total ≠ 13 - 3 * input.fixedMeldCount ∧
+        input.standing.total ≠ 14 - 3 * input.fixedMeldCount) := by
+    rcases htotal with heq | heq <;> simp [heq]
+  have hstandingFind :
+      Tile37.all.find? (fun tile =>
+        decide (tile.capacity < input.standing tile)) = none :=
+    (List.find?_eq_none).mpr fun tile _ hbad => by
+      exact Nat.not_lt_of_ge (hstanding tile) (of_decide_eq_true hbad)
+  have hphysicalFind :
+      Tile37.all.find? (fun tile =>
+        decide (tile.capacity < input.occupiedCounts tile)) = none :=
+    (List.find?_eq_none).mpr fun tile _ hbad => by
+      exact Nat.not_lt_of_ge (hphysical tile) (of_decide_eq_true hbad)
+  simp [HandSnapshot.validForKey37, hcountGuard, htotalGuard, hcomposition,
+    hstandingFind, hphysicalFind]
+  rfl
+
+theorem validForKey37_iff_conditions (input : HandSnapshot) :
+    input.validForKey37 = .ok () ↔
+      input.fixedMeldCount ≤ 4 ∧
+      (input.standing.total = 13 - 3 * input.fixedMeldCount ∨
+       input.standing.total = 14 - 3 * input.fixedMeldCount) ∧
+      input.hasValidMeldCompositions = true ∧
+      (∀ tile, input.standing tile ≤ tile.capacity) ∧
+      (∀ tile, input.occupiedCounts tile ≤ tile.capacity) := by
+  constructor
+  · intro h
+    exact ⟨ validForKey37_success_meld_count input h
+          , validForKey37_success_hand_total input h
+          , validForKey37_success_meld_composition input h
+          , fun tile => validForKey37_success_standing_capacity input tile h
+          , fun tile => validForKey37_success_physical_capacity input tile h ⟩
+  · rintro ⟨hcount, htotal, hcomposition, hstanding, hphysical⟩
+    exact validForKey37_of_conditions input hcount htotal hcomposition
+      hstanding hphysical
+
 theorem HandSnapshot.same_iff_equivalent (left right : HandSnapshot) :
     left.same right = true ↔ left.Equivalent right := by
   unfold HandSnapshot.same HandSnapshot.Equivalent
@@ -26,13 +232,507 @@ theorem HandSnapshot.same_iff_equivalent (left right : HandSnapshot) :
       simp [hcounts]
     · exact decide_eq_true hmelds
 
+theorem HandSnapshot.same_refl (input : HandSnapshot) :
+    input.same input = true := by
+  apply (HandSnapshot.same_iff_equivalent input input).mpr
+  exact ⟨rfl, List.Perm.refl _⟩
+
+theorem HandSnapshot.occupiedCounts_perm
+    (left right : HandSnapshot) (hstanding : left.standing = right.standing)
+    (h : left.fixedMelds.Perm right.fixedMelds) :
+    left.occupiedCounts = right.occupiedCounts := by
+  funext tile
+  change left.standing tile +
+      left.fixedMelds.foldl (fun count meld => count + meld.occupiedCounts tile) 0 =
+    right.standing tile +
+      right.fixedMelds.foldl (fun count meld => count + meld.occupiedCounts tile) 0
+  rw [hstanding]
+  let op : Nat → FixedMeld → Nat :=
+    fun count meld => count + meld.occupiedCounts tile
+  have hop : RightCommutative op := by
+    constructor
+    intro count first second
+    dsimp [op]
+    omega
+  have hfold : left.fixedMelds.foldl op 0 = right.fixedMelds.foldl op 0 :=
+    List.Perm.foldl_eq (rcomm := hop) h 0
+  exact congrArg (fun count => right.standing tile + count) hfold
+
+theorem HandSnapshot.validMeldCompositions_perm
+    (left right : HandSnapshot) (h : left.fixedMelds.Perm right.fixedMelds) :
+    left.hasValidMeldCompositions = right.hasValidMeldCompositions := by
+  unfold HandSnapshot.hasValidMeldCompositions
+  exact List.Perm.all_eq h
+
+theorem HandSnapshot.validForKey37_perm
+    (left right : HandSnapshot) (h : left.Equivalent right) :
+    left.validForKey37 = right.validForKey37 := by
+  obtain ⟨hstanding, hmelds⟩ := h
+  have hcount : left.fixedMeldCount = right.fixedMeldCount :=
+    List.Perm.length_eq hmelds
+  have hoccupied := HandSnapshot.occupiedCounts_perm left right hstanding hmelds
+  have hcompositions :=
+    HandSnapshot.validMeldCompositions_perm left right hmelds
+  unfold HandSnapshot.validForKey37
+  simp_rw [hcount, hstanding, hcompositions, hoccupied]
+
+theorem HandSnapshot.Equivalent.symm {left right : HandSnapshot}
+    (h : left.Equivalent right) : right.Equivalent left := by
+  exact ⟨h.1.symm, h.2.symm⟩
+
+theorem HandSnapshot.Equivalent.trans {left middle right : HandSnapshot}
+    (hleft : left.Equivalent middle) (hright : middle.Equivalent right) :
+    left.Equivalent right := by
+  exact ⟨hleft.1.trans hright.1, hleft.2.trans hright.2⟩
+
 theorem HandSnapshotKey37.keyMax_le_fixedKeyLimit :
     HandSnapshotKey37.keyMax ≤ fixedKeyLimit.toNat := by
   native_decide
 
+theorem validateDecodedHandSnapshot_success_valid
+    (input output : HandSnapshot)
+    (h : validateDecodedHandSnapshot input = .ok output) :
+    output = input ∧ output.validForKey37 = .ok () := by
+  unfold validateDecodedHandSnapshot at h
+  cases hvalid : input.validForKey37 with
+  | error error => simp [hvalid] at h
+  | ok valid =>
+      simp [hvalid] at h
+      cases h
+      exact ⟨rfl, hvalid⟩
+
+theorem meldedHandDecodeUnchecked_success_valid
+    (key : Int) (output : HandSnapshot)
+    (h : meldedHandDecodeUnchecked key = .ok output) :
+    output.validForKey37 = .ok () := by
+  change (meldedHandDecodeBeforeValidation key).bind
+    validateDecodedHandSnapshot = .ok output at h
+  obtain ⟨input, _, hvalidated⟩ :=
+    except_bind_ok_inv (meldedHandDecodeBeforeValidation key)
+      validateDecodedHandSnapshot h
+  exact (validateDecodedHandSnapshot_success_valid input output hvalidated).2
+
+theorem meldedHandDecodeBeforeValidation_success_range
+    (key : Int) (output : HandSnapshot)
+    (h : meldedHandDecodeBeforeValidation key = .ok output) :
+    0 ≤ key ∧ key.toNat < HandSnapshotKey37.keyMax := by
+  by_cases hbad : key < 0 ∨ key.toNat ≥ meldKeyMax * 216
+  · simp [meldedHandDecodeBeforeValidation, hbad] at h
+  · constructor
+    · omega
+    · apply Nat.lt_of_not_ge
+      intro hge
+      exact hbad (.inr (by simpa [HandSnapshotKey37.keyMax] using hge))
+
+theorem meldedHandDecodeBeforeValidation_rejects_out_of_range
+    (key : Int) (hbad : key < 0 ∨ key.toNat ≥ meldKeyMax * 216) :
+    meldedHandDecodeBeforeValidation key =
+      .error (.keyOutOfRange key) := by
+  simp [meldedHandDecodeBeforeValidation, hbad]
+
+theorem meldedHandDecodeUnchecked_success_range
+    (key : Int) (output : HandSnapshot)
+    (h : meldedHandDecodeUnchecked key = .ok output) :
+    0 ≤ key ∧ key.toNat < HandSnapshotKey37.keyMax := by
+  change (meldedHandDecodeBeforeValidation key).bind
+    validateDecodedHandSnapshot = .ok output at h
+  obtain ⟨decoded, hdecoded, _⟩ :=
+    except_bind_ok_inv (meldedHandDecodeBeforeValidation key)
+      validateDecodedHandSnapshot h
+  exact meldedHandDecodeBeforeValidation_success_range key decoded hdecoded
+
+theorem meldedHandDecodeUnchecked_rejects_out_of_range
+    (key : Int) (hbad : key < 0 ∨ key.toNat ≥ meldKeyMax * 216) :
+    meldedHandDecodeUnchecked key = .error (.keyOutOfRange key) := by
+  change (meldedHandDecodeBeforeValidation key).bind
+    validateDecodedHandSnapshot = .error (.keyOutOfRange key)
+  rw [meldedHandDecodeBeforeValidation_rejects_out_of_range key hbad]
+  rfl
+
+set_option maxRecDepth 16384 in
+theorem encodeRankedHandSnapshot_success_facts
+    (input : HandSnapshot) (rank : Nat) (key : HandSnapshotKey37)
+    (h : encodeRankedHandSnapshot input rank = .ok key) :
+    rank ≤ fixedKeyLimit.toNat ∧
+      ∃ decoded,
+        HandSnapshotKey37.decode ⟨Int.ofNat rank⟩ = .ok decoded ∧
+        decoded.same input = true ∧ key.value = Int.ofNat rank := by
+  unfold encodeRankedHandSnapshot at h
+  by_cases hlimit : rank > fixedKeyLimit.toNat
+  · simp [hlimit] at h
+  · simp only [ite_eq_right hlimit] at h
+    cases hdecode : HandSnapshotKey37.decode ⟨Int.ofNat rank⟩ with
+    | error error =>
+        rw [hdecode] at h
+        contradiction
+    | ok decoded =>
+        rw [hdecode] at h
+        change (if decoded.same input = true then
+          (Except.ok ⟨Int.ofNat rank⟩ : Except HandSnapshotKey37Error HandSnapshotKey37)
+          else .error (.roundTripFailure (Int.ofNat rank))) = .ok key at h
+        by_cases hsame : decoded.same input = true
+        · rw [ite_eq_left hsame] at h
+          refine ⟨by omega, decoded, rfl, hsame, ?_⟩
+          cases h
+          rfl
+        · rw [ite_eq_right hsame] at h
+          cases h
+
+theorem HandSnapshotKey37.encode_success_facts
+    (input : HandSnapshot) (key : HandSnapshotKey37)
+    (h : HandSnapshotKey37.encode input = .ok key) :
+    ∃ rank decoded,
+      meldedHandEncodeNat input = .ok rank ∧
+      key.value = Int.ofNat rank ∧
+      HandSnapshotKey37.decode ⟨Int.ofNat rank⟩ = .ok decoded ∧
+      decoded.same input = true ∧ rank ≤ fixedKeyLimit.toNat := by
+  change (meldedHandEncodeNat input).bind
+    (encodeRankedHandSnapshot input) = .ok key at h
+  obtain ⟨rank, hrank, hranked⟩ :=
+    except_bind_ok_inv (meldedHandEncodeNat input)
+      (encodeRankedHandSnapshot input) h
+  obtain ⟨hlimit, decoded, hdecode, hsame, hkey⟩ :=
+    encodeRankedHandSnapshot_success_facts input rank key hranked
+  exact ⟨rank, decoded, hrank, hkey, hdecode, hsame, hlimit⟩
+
+theorem HandSnapshotKey37.encode_success_decode
+    (input : HandSnapshot) (key : HandSnapshotKey37)
+    (h : HandSnapshotKey37.encode input = .ok key) :
+    ∃ decoded,
+      HandSnapshotKey37.decode key = .ok decoded ∧
+      input.Equivalent decoded := by
+  obtain ⟨rank, decoded, _, hkey, hdecode, hsame, _⟩ :=
+    HandSnapshotKey37.encode_success_facts input key h
+  have hkey_eq : key = ⟨Int.ofNat rank⟩ := by
+    cases key
+    exact congrArg HandSnapshotKey37.mk hkey
+  refine ⟨decoded, ?_, ?_⟩
+  · rw [hkey_eq]
+    exact hdecode
+  · rcases (HandSnapshot.same_iff_equivalent decoded input).mp hsame with
+      ⟨hstanding, hmelds⟩
+    exact ⟨hstanding.symm, hmelds.symm⟩
+
+theorem HandSnapshotKey37.encode_success_valid
+    (input : HandSnapshot) (key : HandSnapshotKey37)
+    (h : HandSnapshotKey37.encode input = .ok key) :
+    input.validForKey37 = .ok () := by
+  obtain ⟨rank, _, hrank, _, _, _, _⟩ :=
+    HandSnapshotKey37.encode_success_facts input key h
+  exact meldedHandEncodeNat_success_valid input rank hrank
+
+theorem HandSnapshotKey37.encode_injective_on_success
+    (left right : HandSnapshot) (key : HandSnapshotKey37)
+    (hleft : HandSnapshotKey37.encode left = .ok key)
+    (hright : HandSnapshotKey37.encode right = .ok key) :
+    left.Equivalent right := by
+  obtain ⟨leftDecoded, hleftDecode, hleftEquivalent⟩ :=
+    HandSnapshotKey37.encode_success_decode left key hleft
+  obtain ⟨rightDecoded, hrightDecode, hrightEquivalent⟩ :=
+    HandSnapshotKey37.encode_success_decode right key hright
+  have hdecoded : leftDecoded = rightDecoded := by
+    have hresults : Except.ok leftDecoded = Except.ok rightDecoded :=
+      hleftDecode.symm.trans hrightDecode
+    exact Except.ok.inj hresults
+  rw [← hdecoded] at hrightEquivalent
+  exact HandSnapshot.Equivalent.trans hleftEquivalent
+    (HandSnapshot.Equivalent.symm hrightEquivalent)
+
+theorem reencodeDecodedHandSnapshot_success_same
+    (key : HandSnapshotKey37) (decoded output : HandSnapshot)
+    (h : reencodeDecodedHandSnapshot key decoded = .ok output) :
+    output = decoded := by
+  unfold reencodeDecodedHandSnapshot at h
+  cases hencoded : meldedHandEncodeNat decoded with
+  | error error => simp [hencoded] at h
+  | ok encoded =>
+      by_cases hkey : encoded = key.value.toNat
+      · simp [hencoded, hkey] at h
+        cases h
+        rfl
+      · simp [hencoded, hkey] at h
+
+theorem reencodeDecodedHandSnapshot_success_facts
+    (key : HandSnapshotKey37) (decoded output : HandSnapshot)
+    (h : reencodeDecodedHandSnapshot key decoded = .ok output) :
+    output = decoded ∧
+      meldedHandEncodeNat output = .ok key.value.toNat := by
+  have hsame :=
+    reencodeDecodedHandSnapshot_success_same key decoded output h
+  constructor
+  · exact hsame
+  · rw [hsame]
+    unfold reencodeDecodedHandSnapshot at h
+    cases hencoded : meldedHandEncodeNat decoded with
+    | error error => simp [hencoded] at h
+    | ok encoded =>
+        by_cases hkey : encoded = key.value.toNat
+        · simp [hencoded, hkey] at h
+          simp [hkey]
+        · simp [hencoded, hkey] at h
+
+theorem decodeHandSnapshotChecked_success_valid
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : decodeHandSnapshotChecked key = .ok output) :
+    output.validForKey37 = .ok () := by
+  change (meldedHandDecodeUnchecked key.value).bind
+    (reencodeDecodedHandSnapshot key) = .ok output at h
+  obtain ⟨decoded, hdecoded, hcanonical⟩ :=
+    except_bind_ok_inv (meldedHandDecodeUnchecked key.value)
+      (reencodeDecodedHandSnapshot key) h
+  rw [reencodeDecodedHandSnapshot_success_same key decoded output hcanonical]
+  exact meldedHandDecodeUnchecked_success_valid key.value decoded hdecoded
+
+theorem decodeHandSnapshotChecked_rejects_unchecked_error
+    (key : HandSnapshotKey37) (error : HandSnapshotKey37Error)
+    (h : meldedHandDecodeUnchecked key.value = .error error) :
+    decodeHandSnapshotChecked key = .error error := by
+  change (meldedHandDecodeUnchecked key.value).bind
+    (reencodeDecodedHandSnapshot key) = .error error
+  rw [h]
+  rfl
+
+theorem decodeHandSnapshotChecked_success_unchecked
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : decodeHandSnapshotChecked key = .ok output) :
+    ∃ decoded,
+      meldedHandDecodeUnchecked key.value = .ok decoded ∧ output = decoded := by
+  change (meldedHandDecodeUnchecked key.value).bind
+    (reencodeDecodedHandSnapshot key) = .ok output at h
+  obtain ⟨decoded, hdecoded, hcanonical⟩ :=
+    except_bind_ok_inv (meldedHandDecodeUnchecked key.value)
+      (reencodeDecodedHandSnapshot key) h
+  exact ⟨decoded, hdecoded,
+    reencodeDecodedHandSnapshot_success_same key decoded output hcanonical⟩
+
+theorem HandSnapshotKey37.decode_success_valid
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : HandSnapshotKey37.decode key = .ok output) :
+    output.validForKey37 = .ok () := by
+  unfold HandSnapshotKey37.decode at h
+  split at h
+  · contradiction
+  · exact decodeHandSnapshotChecked_success_valid key output h
+
+theorem HandSnapshotKey37.decode_success_unchecked
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : HandSnapshotKey37.decode key = .ok output) :
+    ∃ decoded,
+      meldedHandDecodeUnchecked key.value = .ok decoded ∧ output = decoded := by
+  unfold HandSnapshotKey37.decode at h
+  split at h
+  · contradiction
+  · exact decodeHandSnapshotChecked_success_unchecked key output h
+
+theorem decodeHandSnapshotChecked_success_reencodes
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : decodeHandSnapshotChecked key = .ok output) :
+    meldedHandEncodeNat output = .ok key.value.toNat := by
+  change (meldedHandDecodeUnchecked key.value).bind
+    (reencodeDecodedHandSnapshot key) = .ok output at h
+  obtain ⟨decoded, _, hcanonical⟩ :=
+    except_bind_ok_inv (meldedHandDecodeUnchecked key.value)
+      (reencodeDecodedHandSnapshot key) h
+  exact (reencodeDecodedHandSnapshot_success_facts key decoded output hcanonical).2
+
+theorem HandSnapshotKey37.decode_success_reencodes
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : HandSnapshotKey37.decode key = .ok output) :
+    meldedHandEncodeNat output = .ok key.value.toNat := by
+  unfold HandSnapshotKey37.decode at h
+  split at h
+  · contradiction
+  · exact decodeHandSnapshotChecked_success_reencodes key output h
+
+theorem decodeHandSnapshotChecked_success_range
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : decodeHandSnapshotChecked key = .ok output) :
+    0 ≤ key.value ∧ key.value.toNat < HandSnapshotKey37.keyMax := by
+  obtain ⟨decoded, hdecoded, _⟩ :=
+    decodeHandSnapshotChecked_success_unchecked key output h
+  exact meldedHandDecodeUnchecked_success_range key.value decoded hdecoded
+
+theorem HandSnapshotKey37.decode_success_range
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : HandSnapshotKey37.decode key = .ok output) :
+    0 ≤ key.value ∧ key.value.toNat < HandSnapshotKey37.keyMax := by
+  unfold HandSnapshotKey37.decode at h
+  split at h
+  · contradiction
+  · exact decodeHandSnapshotChecked_success_range key output h
+
+theorem HandSnapshotKey37.decode_rejects_keyMax :
+    HandSnapshotKey37.decode ⟨Int.ofNat HandSnapshotKey37.keyMax⟩ =
+      .error (.keyOutOfRange (Int.ofNat HandSnapshotKey37.keyMax)) := by
+  let key : Int := Int.ofNat HandSnapshotKey37.keyMax
+  have hbad : key < 0 ∨ key.toNat ≥ meldKeyMax * 216 := by
+    right
+    change (↑HandSnapshotKey37.keyMax : Int).toNat ≥ meldKeyMax * 216
+    rw [Int.toNat_natCast, HandSnapshotKey37.keyMax]
+  have hunchecked :=
+    meldedHandDecodeUnchecked_rejects_out_of_range key hbad
+  have hchecked :=
+    decodeHandSnapshotChecked_rejects_unchecked_error
+      ⟨key⟩ (.keyOutOfRange key) hunchecked
+  have hfixed : fixedKeyLimit = Int.ofNat fixedKeyLimit.toNat := by
+    have hnonneg : 0 ≤ fixedKeyLimit := by decide
+    exact (Int.toNat_of_nonneg hnonneg).symm
+  have hlimit : Int.ofNat HandSnapshotKey37.keyMax ≤ fixedKeyLimit := by
+    rw [hfixed]
+    exact Int.ofNat_le.mpr HandSnapshotKey37.keyMax_le_fixedKeyLimit
+  have hguard :
+      ¬(Int.ofNat HandSnapshotKey37.keyMax < 0 ∨
+        Int.ofNat HandSnapshotKey37.keyMax > fixedKeyLimit) := by
+    simp only [not_or, not_lt]
+    exact ⟨Int.natCast_nonneg _, hlimit⟩
+  unfold HandSnapshotKey37.decode
+  change (if key < 0 ∨ key > fixedKeyLimit then
+    .error (.keyOutOfRange key)
+    else decodeHandSnapshotChecked ⟨key⟩) =
+    .error (.keyOutOfRange key)
+  rw [ite_eq_right hguard]
+  simpa [key] using hchecked
+
+theorem HandSnapshotKey37.decode_rejects_negative
+    (value : Int) (hnegative : value < 0) :
+    HandSnapshotKey37.decode ⟨value⟩ =
+      .error (.keyOutOfRange value) := by
+  unfold HandSnapshotKey37.decode
+  change (if value < 0 ∨ value > fixedKeyLimit then
+    .error (.keyOutOfRange value)
+    else decodeHandSnapshotChecked ⟨value⟩) =
+    .error (.keyOutOfRange value)
+  rw [ite_eq_left (Or.inl hnegative)]
+
+theorem HandSnapshotKey37.decode_rejects_above_fixedKeyLimit
+    (value : Int) (habove : value > fixedKeyLimit) :
+    HandSnapshotKey37.decode ⟨value⟩ =
+      .error (.keyOutOfRange value) := by
+  unfold HandSnapshotKey37.decode
+  change (if value < 0 ∨ value > fixedKeyLimit then
+    .error (.keyOutOfRange value)
+    else decodeHandSnapshotChecked ⟨value⟩) =
+    .error (.keyOutOfRange value)
+  rw [ite_eq_left (Or.inr habove)]
+
+theorem HandSnapshotKey37.decode_success_encodes
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : HandSnapshotKey37.decode key = .ok output) :
+    HandSnapshotKey37.encode output = .ok key := by
+  have hrange := HandSnapshotKey37.decode_success_range key output h
+  have hcanonical := HandSnapshotKey37.decode_success_reencodes key output h
+  have hvalue : key.value = Int.ofNat key.value.toNat :=
+    (Int.toNat_of_nonneg hrange.1).symm
+  have hkey : (⟨Int.ofNat key.value.toNat⟩ : HandSnapshotKey37) = key := by
+    cases key with
+    | mk value =>
+        exact congrArg HandSnapshotKey37.mk hvalue.symm
+  have hdecoded :
+      HandSnapshotKey37.decode ⟨Int.ofNat key.value.toNat⟩ = .ok output := by
+    rw [hkey]
+    exact h
+  have hrankBound : key.value.toNat ≤ fixedKeyLimit.toNat := by
+    have hmax := HandSnapshotKey37.keyMax_le_fixedKeyLimit
+    omega
+  have hranked :
+      encodeRankedHandSnapshot output key.value.toNat = .ok key := by
+    unfold encodeRankedHandSnapshot
+    have hlimit : ¬key.value.toNat > fixedKeyLimit.toNat := by omega
+    rw [ite_eq_right hlimit]
+    simp only [hdecoded, HandSnapshot.same_refl]
+    exact congrArg Except.ok hkey
+  change (meldedHandEncodeNat output).bind
+    (encodeRankedHandSnapshot output) = .ok key
+  rw [hcanonical]
+  exact hranked
+
+theorem HandSnapshotKey37.encode_success_key_range
+    (input : HandSnapshot) (key : HandSnapshotKey37)
+    (h : HandSnapshotKey37.encode input = .ok key) :
+    0 ≤ key.value ∧ key.value < Int.ofNat HandSnapshotKey37.keyMax := by
+  obtain ⟨rank, decoded, _, hkey, hdecode, _, _⟩ :=
+    HandSnapshotKey37.encode_success_facts input key h
+  have hrange := HandSnapshotKey37.decode_success_range
+    ⟨Int.ofNat rank⟩ decoded hdecode
+  rw [hkey]
+  constructor
+  · exact Int.natCast_nonneg _
+  · exact Int.ofNat_lt.mpr (by simpa using hrange.2)
+
 theorem fixedMeld_ofIndex_all_indices_roundtrip :
     (List.range 403).all (fun index =>
       (FixedMeld.ofIndex index).map FixedMeld.index == some index) = true := by
+  native_decide
+
+theorem FixedMeldShape.index_lt_403 (shape : FixedMeldShape) :
+    shape.index < 403 := by
+  cases shape with
+  | chi sequence calledOffset =>
+      cases sequence with
+      | mk suit start =>
+          cases suit <;> simp [FixedMeldShape.index] <;> omega
+  | pon tile caller =>
+      cases caller <;> simp [FixedMeldShape.index, RelativeCaller.index] <;> omega
+  | daiminkan tile caller =>
+      cases caller <;> simp [FixedMeldShape.index, RelativeCaller.index] <;> omega
+  | kakan tile caller =>
+      cases caller <;> simp [FixedMeldShape.index, RelativeCaller.index] <;> omega
+  | ankan tile =>
+      cases tile <;> simp [FixedMeldShape.index, Tile.index] <;> omega
+
+theorem meldKeyOffset_thirteen_fourteen_step (meldCount : Nat) :
+    meldKeyOffset (meldCount + 1) false =
+      meldKeyOffset meldCount false +
+        countDigitsExactly Tile.all (13 - 3 * meldCount) * fixedComboCount meldCount +
+        countDigitsExactly Tile.all (14 - 3 * meldCount) * fixedComboCount meldCount := by
+  simp [meldKeyOffset, List.range_succ, List.foldl_append, Nat.add_assoc]
+
+theorem meldKeyOffset_fourteen_starts_after_thirteen (meldCount : Nat) :
+    meldKeyOffset meldCount true =
+      meldKeyOffset meldCount false +
+        countDigitsExactly Tile.all (13 - 3 * meldCount) * fixedComboCount meldCount := by
+  simp [meldKeyOffset]
+
+theorem meldKeyMax_eq_after_all_meld_counts :
+    meldKeyMax = meldKeyOffset 5 false := by
+  simp [meldKeyMax, meldKeyOffset]
+
+theorem redLocation_lt_six
+    (input : HandSnapshot) (melds : List FixedMeld) (suit : Suit)
+    (hmelds : melds.length ≤ 4) :
+    redLocation input melds suit < 6 := by
+  unfold redLocation
+  split
+  · omega
+  · split
+    · rename_i index hindex
+      have hindexBound := (List.findIdx?_eq_some_iff_findIdx_eq.mp hindex).1
+      omega
+    · omega
+
+theorem redLocation_composition_lt_216
+    (input : HandSnapshot) (melds : List FixedMeld)
+    (hmelds : melds.length ≤ 4) :
+    redLocation input melds .man +
+      6 * redLocation input melds .pin +
+      36 * redLocation input melds .sou < 216 := by
+  have hman := redLocation_lt_six input melds .man hmelds
+  have hpin := redLocation_lt_six input melds .pin hmelds
+  have hsou := redLocation_lt_six input melds .sou hmelds
+  omega
+
+theorem countDigitsExactly_matches_boundedVectorDP :
+    (List.range 35).all (fun varCount =>
+      (List.range 15).all (fun total =>
+        countDigitsExactly (List.replicate varCount (.honor 0)) total ==
+          boundedVectorCountDP varCount total)) = true := by
+  native_decide
+
+theorem fixedWays_matches_boundedCombinationDP :
+    (List.range 404).all (fun first =>
+      (List.range 5).all (fun remaining =>
+        fixedWays first remaining ==
+          fixedCombinationCountDP (403 - first) remaining)) = true := by
   native_decide
 
 theorem keyMax_is_expected_value :
