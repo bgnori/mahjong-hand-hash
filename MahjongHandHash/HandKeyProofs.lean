@@ -1019,7 +1019,7 @@ theorem list_sum_take_add_getD_le
 
 theorem vectorDigitsUnrankCount_roundtrip
     (count : Nat) (digits : List Nat) (total : Nat)
-    (hcount : count < 34) (htotal : total < 15)
+    (hcount : count ≤ 34) (htotal : total < 15)
     (hlen : digits.length = count) (hsum : digits.sum = total)
     (hdigits : ∀ digit ∈ digits, digit < 5) :
     vectorRankDigits digits total <
@@ -1165,7 +1165,7 @@ theorem vectorDigitsUnrankCount_valid
         exact hfinal
 
 theorem vectorDigitsUnrankCount_rank
-    (count total rank : Nat) (hcount : count < 34) (htotal : total < 15)
+    (count total rank : Nat) (hcount : count ≤ 34) (htotal : total < 15)
     (hrank :
       rank < countDigitsExactly (List.replicate count (.honor 0)) total) :
     rank = vectorRankDigits
@@ -1205,6 +1205,22 @@ theorem vectorDigitsUnrankCount_rank
       rw [htailLength]
       rw [hprefix, ← htail]
       exact hrankDecomp
+
+theorem vectorRank_unrank_tileCounts
+    (counts : TileCounts) (total : Nat) (htotal : total < 15)
+    (hsum : (Tile.all.map counts).sum = total)
+    (hcounts : ∀ tile ∈ Tile.all, counts tile < 5) :
+    vectorDigitsUnrank total (vectorRank counts total) =
+      Tile.all.map counts := by
+  have hdigits := vectorDigitsUnrankCount_roundtrip 34 (Tile.all.map counts)
+    total (by omega) htotal (by simp [Tile.all_length]) hsum
+    (by
+      intro digit hmem
+      obtain ⟨tile, htile, rfl⟩ := List.mem_map.mp hmem
+      exact hcounts tile htile)
+  unfold vectorDigitsUnrank vectorRank
+  rw [Tile.all_length]
+  exact congrArg Prod.fst hdigits.2
 
 theorem fixedWays_matches_boundedCombinationDP :
     (List.range 404).all (fun first =>

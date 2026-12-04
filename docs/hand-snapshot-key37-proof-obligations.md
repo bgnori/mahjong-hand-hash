@@ -139,7 +139,8 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
 - `countDigitsExactly`と独立したbounded-vector DPとの照合（変数数0〜34、合計0〜14）、
   その有限対象域での再帰的分解、valid rankに対するdigit block選択と
   unrank先頭桁の範囲・残差、範囲内digit列のrank上限とunrank往復、
-  およびvalid rankのunrank結果を再rankすると元rankになること、
+  およびvalid rankのunrank結果を再rankすると元rankになること。
+  また`Tile.all.map counts`の合計を条件に、その列をunrankで復元できること、
   および`fixedWays`と独立した
   bounded-combination DPとの照合と、最小indexで分ける組合せ数の再帰式
 - 固定面子unrankが探索する各候補blockの総和が組合せ数に一致すること
@@ -150,7 +151,7 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
 これらの証明は、encodeが成功した場合の安全性・復元性と、decodeの正準往復を
 保証する。一方、有効入力すべてに対するencode成功はまだ証明していない。
 また、カウント列の性質は列数0〜34・合計0〜14の範囲で証明したが、
-`Tile.all`上のcount vectorおよび`countsFromDigits`との接続、
+`TileCounts.total`との和の接続および`countsFromDigits`との接続、
 固定面子の入力リストを正準順序にする過程、
 赤牌位置と適用処理の一般的な逆変換、および順位範囲が各基底区間を完全に埋めることは
 未証明である。DPとの有限域照合は、それらの順位関数の逆性やencode全域性を含まない。
