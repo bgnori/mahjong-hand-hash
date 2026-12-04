@@ -664,6 +664,50 @@ theorem fixedMeld_ofIndex_all_indices_roundtrip :
       (FixedMeld.ofIndex index).map FixedMeld.index == some index) = true := by
   native_decide
 
+private def relativeCallerList : List RelativeCaller :=
+  [.shimocha, .toimen, .kamicha]
+
+private def fixedMeldShapeList : List FixedMeldShape :=
+  ([Suit.man, .pin, .sou].flatMap fun suit =>
+    (List.finRange 7).flatMap fun start =>
+      (List.finRange 3).map fun offset =>
+        FixedMeldShape.chi ⟨suit, start⟩ offset) ++
+  (Tile.all.flatMap fun tile =>
+    relativeCallerList.map (FixedMeldShape.pon tile)) ++
+  (Tile.all.flatMap fun tile =>
+    relativeCallerList.map (FixedMeldShape.daiminkan tile)) ++
+  (Tile.all.flatMap fun tile =>
+    relativeCallerList.map (FixedMeldShape.kakan tile)) ++
+  (Tile.all.map FixedMeldShape.ankan)
+
+private theorem fixedMeldShape_mem_list (shape : FixedMeldShape) :
+    shape ∈ fixedMeldShapeList := by
+  cases shape with
+  | chi sequence offset =>
+      cases sequence with
+      | mk suit start =>
+          cases suit <;> simp [fixedMeldShapeList, List.mem_finRange]
+  | pon tile caller =>
+      cases caller <;> simp [fixedMeldShapeList, relativeCallerList, Tile.mem_all]
+  | daiminkan tile caller =>
+      cases caller <;> simp [fixedMeldShapeList, relativeCallerList, Tile.mem_all]
+  | kakan tile caller =>
+      cases caller <;> simp [fixedMeldShapeList, relativeCallerList, Tile.mem_all]
+  | ankan tile =>
+      simp [fixedMeldShapeList, Tile.mem_all]
+
+private instance : Fintype FixedMeldShape :=
+  Fintype.ofList fixedMeldShapeList fixedMeldShape_mem_list
+
+theorem FixedMeldShape.index_injective :
+    Function.Injective FixedMeldShape.index := by
+  native_decide
+
+theorem fixedMeld_ofIndex_shape_roundtrip (shape : FixedMeldShape) :
+    (FixedMeld.ofIndex shape.index).map FixedMeld.shape = some shape := by
+  revert shape
+  native_decide
+
 theorem FixedMeldShape.index_lt_403 (shape : FixedMeldShape) :
     shape.index < 403 := by
   cases shape with
@@ -720,6 +764,22 @@ theorem redLocation_composition_lt_216
   have hpin := redLocation_lt_six input melds .pin hmelds
   have hsou := redLocation_lt_six input melds .sou hmelds
   omega
+
+theorem redLocation_composition_injective
+    (man₁ pin₁ sou₁ man₂ pin₂ sou₂ : Nat)
+    (hman₁ : man₁ < 6) (hpin₁ : pin₁ < 6)
+    (hman₂ : man₂ < 6) (hpin₂ : pin₂ < 6)
+    (hpacked : man₁ + 6 * pin₁ + 36 * sou₁ =
+      man₂ + 6 * pin₂ + 36 * sou₂) :
+    man₁ = man₂ ∧ pin₁ = pin₂ ∧ sou₁ = sou₂ := by
+  omega
+
+theorem meldKeySegments_positive :
+    (List.range 5).all (fun meldCount =>
+      countDigitsExactly Tile.all (13 - 3 * meldCount) > 0 &&
+      countDigitsExactly Tile.all (14 - 3 * meldCount) > 0 &&
+      fixedComboCount meldCount > 0) = true := by
+  native_decide
 
 theorem countDigitsExactly_matches_boundedVectorDP :
     (List.range 35).all (fun varCount =>

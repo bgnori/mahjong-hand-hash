@@ -14,6 +14,8 @@ assert_no_sorry validForKey37_iff_conditions
 assert_no_sorry HandSnapshotKey37.keyMax_le_fixedKeyLimit
 assert_no_sorry fixedMeld_ofIndex_all_indices_roundtrip
 assert_no_sorry FixedMeldShape.index_lt_403
+assert_no_sorry FixedMeldShape.index_injective
+assert_no_sorry fixedMeld_ofIndex_shape_roundtrip
 assert_no_sorry keyMax_is_expected_value
 assert_no_sorry countDigitsExactly_matches_boundedVectorDP
 assert_no_sorry fixedWays_matches_boundedCombinationDP
@@ -34,6 +36,8 @@ assert_no_sorry meldKeyOffset_fourteen_starts_after_thirteen
 assert_no_sorry meldKeyMax_eq_after_all_meld_counts
 assert_no_sorry redLocation_lt_six
 assert_no_sorry redLocation_composition_lt_216
+assert_no_sorry redLocation_composition_injective
+assert_no_sorry meldKeySegments_positive
 
 def roundTrips (input : HandSnapshot) : Bool :=
   match HandSnapshotKey37.encode input with
