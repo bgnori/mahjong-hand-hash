@@ -3053,6 +3053,216 @@ private def partiallyRestoredStanding
   | .normal (.honor rank) => counts (.normal (.honor rank))
   | .akaFive suit => if restored suit then counts (.akaFive suit) else 0
 
+private def partiallyRestoredTile (restored : Suit → Bool) : Tile37 → Tile37
+  | .normal tile => .normal tile
+  | .akaFive suit =>
+      if restored suit then .akaFive suit else .normal (.suited suit 4)
+
+private def partiallyRestoredMeld (restored : Suit → Bool) (meld : FixedMeld) : FixedMeld :=
+  { meld with tiles := meld.tiles.map (partiallyRestoredTile restored) }
+
+private theorem partiallyRestoredTiles_no_red_change
+    (tiles : Multiset Tile37) (restored : Suit → Bool) (suit : Suit)
+    (hnored : Tile37.akaFive suit ∉ tiles) :
+    tiles.map (partiallyRestoredTile
+        (fun other => if other = suit then true else restored other)) =
+      tiles.map (partiallyRestoredTile restored) := by
+  apply Multiset.map_congr rfl
+  intro tile hmem
+  cases tile with
+  | normal tile => rfl
+  | akaFive other =>
+      have hother : other ≠ suit := by
+        intro heq
+        subst other
+        exact hnored hmem
+      simp [partiallyRestoredTile, hother]
+
+private theorem partiallyRestoredTiles_one_red
+    (tiles : Multiset Tile37) (restored : Suit → Bool) (suit : Suit)
+    (hrestored : restored suit = false)
+    (hred : tiles.count (.akaFive suit) = 1) :
+    Multiset.cons (.akaFive suit)
+        ((tiles.map (partiallyRestoredTile restored)).erase
+          (.normal (.suited suit 4))) =
+      tiles.map (partiallyRestoredTile
+        (fun other => if other = suit then true else restored other)) := by
+  have hmem : Tile37.akaFive suit ∈ tiles := Multiset.count_pos.mp (by omega)
+  have hsplit := Multiset.cons_erase hmem
+  have hnored : Tile37.akaFive suit ∉ tiles.erase (.akaFive suit) := by
+    apply Multiset.count_eq_zero.mp
+    rw [Multiset.count_erase_self, hred]
+  have hother :=
+    partiallyRestoredTiles_no_red_change (tiles.erase (.akaFive suit))
+      restored suit hnored
+  calc
+    _ = Multiset.cons (.akaFive suit)
+          ((tiles.erase (.akaFive suit)).map (partiallyRestoredTile restored)) := by
+        rw [← hsplit]
+        simp [partiallyRestoredTile, hrestored, Multiset.erase_cons_head]
+    _ = Multiset.cons (.akaFive suit)
+          ((tiles.erase (.akaFive suit)).map
+            (partiallyRestoredTile
+              (fun other => if other = suit then true else restored other))) := by
+        rw [hother]
+    _ = _ := by
+        rw [← hsplit]
+        simp [partiallyRestoredTile]
+
+private theorem applyRedLocation_partialMeld
+    (standing : Tile37Counts) (melds : List FixedMeld) (restored : Suit → Bool)
+    (suit : Suit) (index : Nat) (meld : FixedMeld)
+    (hrestored : restored suit = false)
+    (hget : melds[index]? = some meld)
+    (hred : meld.tiles.count (.akaFive suit) = 1) :
+    applyRedLocation
+        { standing := standing, fixedMelds := melds.map (partiallyRestoredMeld restored) }
+        suit (index + 2) =
+      .ok { standing := standing,
+            fixedMelds := (melds.map (partiallyRestoredMeld restored)).set index
+              (partiallyRestoredMeld
+                (fun other => if other = suit then true else restored other) meld) } := by
+  have hget' :
+      (melds.map (partiallyRestoredMeld restored))[index]? =
+        some (partiallyRestoredMeld restored meld) := by
+    rw [List.getElem?_map, hget]
+    rfl
+  have hmem : Tile37.akaFive suit ∈ meld.tiles := Multiset.count_pos.mp (by omega)
+  have hnormal :
+      ¬∀ tile ∈ meld.tiles, partiallyRestoredTile restored tile ≠
+        Tile37.normal (.suited suit 4) := by
+    intro h
+    exact h (.akaFive suit) hmem (by simp [partiallyRestoredTile, hrestored])
+  have hreplace := partiallyRestoredTiles_one_red meld.tiles restored suit hrestored hred
+  simp [applyRedLocation, hget', hnormal, partiallyRestoredMeld, hreplace]
+  rfl
+
+private theorem partiallyRestoredMelds_set
+    (melds : List FixedMeld) (restored : Suit → Bool) (suit : Suit)
+    (index : Nat) (meld : FixedMeld) (hget : melds[index]? = some meld)
+    (hothers : ∀ otherIndex other, otherIndex ≠ index →
+      melds[otherIndex]? = some other → Tile37.akaFive suit ∉ other.tiles) :
+    (melds.map (partiallyRestoredMeld restored)).set index
+        (partiallyRestoredMeld
+          (fun other => if other = suit then true else restored other) meld) =
+      melds.map (partiallyRestoredMeld
+        (fun other => if other = suit then true else restored other)) := by
+  have hindex : index < melds.length := (List.getElem?_eq_some_iff.mp hget).choose
+  apply List.ext_getElem?
+  intro otherIndex
+  rw [List.getElem?_set, List.getElem?_map]
+  by_cases heq : index = otherIndex
+  · subst otherIndex
+    have hitem : melds[index] = meld := by
+      rw [List.getElem?_eq_getElem hindex] at hget
+      exact Option.some.inj hget
+    simp [hindex, hitem]
+  · simp only [heq, ↓reduceIte, List.getElem?_map]
+    cases hother : melds[otherIndex]? with
+    | none => rfl
+    | some other =>
+        have hnored := hothers otherIndex other (Ne.symm heq) hother
+        have htiles := partiallyRestoredTiles_no_red_change other.tiles restored suit hnored
+        simp only [Option.map_some]
+        congr 1
+        cases other with
+        | mk shape tiles =>
+            change ({ shape := shape, tiles := tiles.map (partiallyRestoredTile restored) } : FixedMeld) =
+              { shape := shape, tiles := tiles.map (partiallyRestoredTile
+                  (fun other => if other = suit then true else restored other)) }
+            congr 1
+            exact htiles.symm
+
+private theorem applyRedLocation_partialMelds
+    (standing : Tile37Counts) (melds : List FixedMeld) (restored : Suit → Bool)
+    (suit : Suit) (index : Nat) (meld : FixedMeld)
+    (hrestored : restored suit = false)
+    (hget : melds[index]? = some meld)
+    (hred : meld.tiles.count (.akaFive suit) = 1)
+    (hothers : ∀ otherIndex other, otherIndex ≠ index →
+      melds[otherIndex]? = some other → Tile37.akaFive suit ∉ other.tiles) :
+    applyRedLocation
+        { standing := standing, fixedMelds := melds.map (partiallyRestoredMeld restored) }
+        suit (index + 2) =
+      .ok { standing := standing,
+            fixedMelds := melds.map (partiallyRestoredMeld
+              (fun other => if other = suit then true else restored other)) } := by
+  rw [← partiallyRestoredMelds_set melds restored suit index meld hget hothers]
+  exact applyRedLocation_partialMeld standing melds restored suit index meld
+    hrestored hget hred
+
+theorem validForKey37_red_occupancy_bound
+    (input : HandSnapshot) (suit : Suit) (hvalid : input.validForKey37 = .ok ()) :
+    input.standing (.akaFive suit) +
+      (input.fixedMelds.map (fun meld => meld.tiles.count (.akaFive suit))).sum ≤ 1 := by
+  have h := validForKey37_success_physical_capacity input (.akaFive suit) hvalid
+  simpa [HandSnapshot.occupiedCounts, FixedMeld.occupiedCounts,
+    FixedMeld.occupiedTiles, Tile37Counts.ofMultiset, Tile37.capacity,
+    List.sum_eq_foldl, List.foldl_map] using h
+
+private theorem list_getD_two_le_sum
+    (values : List Nat) (first second : Nat)
+    (hfirst : first < values.length) (hsecond : second < values.length)
+    (hne : first ≠ second) :
+    values.getD first 0 + values.getD second 0 ≤ values.sum := by
+  induction values generalizing first second with
+  | nil => simp at hfirst
+  | cons head tail ih =>
+      cases first with
+      | zero =>
+          cases second with
+          | zero => exact (hne rfl).elim
+          | succ second =>
+              have hsecond' : second < tail.length := by simpa using hsecond
+              have hsingle := list_sum_take_add_getD_le tail second hsecond'
+              simp only [List.getD_cons_zero, List.getD_cons_succ, List.sum_cons]
+              omega
+      | succ first =>
+          cases second with
+          | zero =>
+              have hfirst' : first < tail.length := by simpa using hfirst
+              have hsingle := list_sum_take_add_getD_le tail first hfirst'
+              simp only [List.getD_cons_zero, List.getD_cons_succ, List.sum_cons]
+              omega
+          | succ second =>
+              have hfirst' : first < tail.length := by simpa using hfirst
+              have hsecond' : second < tail.length := by simpa using hsecond
+              have htail := ih first second hfirst' hsecond' (by omega)
+              simp only [List.getD_cons_succ, List.sum_cons]
+              omega
+
+theorem validForKey37_unique_red_meld
+    (input : HandSnapshot) (suit : Suit) (hvalid : input.validForKey37 = .ok ())
+    (index : Nat) (meld : FixedMeld)
+    (hget : input.fixedMelds[index]? = some meld)
+    (hred : meld.tiles.count (.akaFive suit) > 0) :
+    input.standing (.akaFive suit) = 0 ∧
+      meld.tiles.count (.akaFive suit) = 1 ∧
+      ∀ otherIndex other, otherIndex ≠ index →
+        input.fixedMelds[otherIndex]? = some other →
+          Tile37.akaFive suit ∉ other.tiles := by
+  let counts := input.fixedMelds.map (fun m => m.tiles.count (.akaFive suit))
+  have hbound := validForKey37_red_occupancy_bound input suit hvalid
+  change input.standing (.akaFive suit) + counts.sum ≤ 1 at hbound
+  have hgetCount : counts.getD index 0 = meld.tiles.count (.akaFive suit) := by
+    simp [counts, List.getD_eq_getElem?_getD, List.getElem?_map, hget]
+  have hindex : index < counts.length := by
+    simpa [counts] using (List.getElem?_eq_some_iff.mp hget).choose
+  have hsum := list_sum_take_add_getD_le counts index hindex
+  have hstanding : input.standing (.akaFive suit) = 0 := by omega
+  have hredOne : meld.tiles.count (.akaFive suit) = 1 := by omega
+  refine ⟨hstanding, hredOne, ?_⟩
+  intro otherIndex other hne hother
+  have hotherIndex : otherIndex < counts.length := by
+    simpa [counts] using (List.getElem?_eq_some_iff.mp hother).choose
+  have hotherCount :
+      counts.getD otherIndex 0 = other.tiles.count (.akaFive suit) := by
+    simp [counts, List.getD_eq_getElem?_getD, List.getElem?_map, hother]
+  have htwo := list_getD_two_le_sum counts index otherIndex hindex hotherIndex
+    (Ne.symm hne)
+  apply Multiset.count_eq_zero.mp
+  omega
+
 private theorem partiallyRestoredStanding_none (counts : Tile37Counts) :
     partiallyRestoredStanding counts (fun _ => false) =
       Tile37Counts.fromNormalized counts.normalized := by
@@ -3170,6 +3380,221 @@ private theorem applyRedLocation_partialStanding
     change applyRedLocation { standing := prior, fixedMelds := melds } suit
       (if counts red > 0 then 1 else 0) = .ok { standing := after, fixedMelds := melds }
     rw [ite_eq_left (by omega), happly, hupdate]
+
+private theorem partiallyRestoredStanding_no_red_change
+    (counts : Tile37Counts) (restored : Suit → Bool) (suit : Suit)
+    (hrestored : restored suit = false) (hzero : counts (.akaFive suit) = 0) :
+    partiallyRestoredStanding counts
+        (fun other => if other = suit then true else restored other) =
+      partiallyRestoredStanding counts restored := by
+  have h := applyRedLocation_partialStanding counts [] restored suit hrestored (by omega)
+  simp only [hzero, Nat.lt_irrefl, ↓reduceIte, applyRedLocation_zero_identity] at h
+  have hsnapshot : ({ standing := partiallyRestoredStanding counts restored,
+                      fixedMelds := [] } : HandSnapshot) =
+      { standing := partiallyRestoredStanding counts
+          (fun other => if other = suit then true else restored other),
+        fixedMelds := [] } := Except.ok.inj h
+  exact (congrArg HandSnapshot.standing hsnapshot).symm
+
+private theorem partiallyRestoredMelds_no_red_change
+    (melds : List FixedMeld) (restored : Suit → Bool) (suit : Suit)
+    (hnored : ∀ meld ∈ melds, Tile37.akaFive suit ∉ meld.tiles) :
+    melds.map (partiallyRestoredMeld
+        (fun other => if other = suit then true else restored other)) =
+      melds.map (partiallyRestoredMeld restored) := by
+  apply List.map_congr_left
+  intro meld hmem
+  have htiles := partiallyRestoredTiles_no_red_change meld.tiles restored suit
+    (hnored meld hmem)
+  cases meld with
+  | mk shape tiles =>
+      change ({ shape := shape, tiles := tiles.map (partiallyRestoredTile
+        (fun other => if other = suit then true else restored other)) } : FixedMeld) =
+        { shape := shape, tiles := tiles.map (partiallyRestoredTile restored) }
+      congr 1
+
+private theorem applyRedLocation_partialSnapshot
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ())
+    (restored : Suit → Bool) (suit : Suit) (hrestored : restored suit = false) :
+    applyRedLocation
+        { standing := partiallyRestoredStanding input.standing restored,
+          fixedMelds := input.fixedMelds.map (partiallyRestoredMeld restored) }
+        suit (redLocation input input.fixedMelds suit) =
+      .ok { standing := partiallyRestoredStanding input.standing
+              (fun other => if other = suit then true else restored other),
+            fixedMelds := input.fixedMelds.map (partiallyRestoredMeld
+              (fun other => if other = suit then true else restored other)) } := by
+  let melds := input.fixedMelds
+  let prior := melds.map (partiallyRestoredMeld restored)
+  have hcapacity : input.standing (.akaFive suit) ≤ 1 := by
+    have h := validForKey37_success_standing_capacity input (.akaFive suit) hvalid
+    simpa [Tile37.capacity] using h
+  by_cases hstanding : input.standing (.akaFive suit) > 0
+  · have hbound := validForKey37_red_occupancy_bound input suit hvalid
+    change input.standing (.akaFive suit) +
+      (melds.map (fun meld => meld.tiles.count (.akaFive suit))).sum ≤ 1 at hbound
+    have hsum : (melds.map (fun meld => meld.tiles.count (.akaFive suit))).sum = 0 := by
+      omega
+    have hnored : ∀ meld ∈ melds, Tile37.akaFive suit ∉ meld.tiles := by
+      intro meld hmem
+      apply Multiset.count_eq_zero.mp
+      apply (List.sum_eq_zero_iff.mp hsum)
+      exact List.mem_map.mpr ⟨meld, hmem, rfl⟩
+    have hmelds := partiallyRestoredMelds_no_red_change melds restored suit hnored
+    have hstep := applyRedLocation_partialStanding input.standing prior restored
+      suit hrestored hcapacity
+    simp only [redLocation, hstanding, ↓reduceIte]
+    rw [hmelds]
+    simpa only [hstanding, ↓reduceIte] using hstep
+  · have hzero : input.standing (.akaFive suit) = 0 := by omega
+    have hstand := partiallyRestoredStanding_no_red_change input.standing restored suit
+      hrestored hzero
+    cases hfind : melds.findIdx?
+        (fun meld => meld.tiles.count (.akaFive suit) > 0) with
+    | none =>
+        have hnored : ∀ meld ∈ melds, Tile37.akaFive suit ∉ meld.tiles := by
+          intro meld hmem
+          have h := List.findIdx?_eq_none_iff.mp hfind meld hmem
+          apply Multiset.count_eq_zero.mp
+          simp only [decide_eq_false_iff_not] at h
+          omega
+        have hmelds := partiallyRestoredMelds_no_red_change melds restored suit hnored
+        change input.fixedMelds.findIdx?
+          (fun meld => meld.tiles.count (.akaFive suit) > 0) = none at hfind
+        change input.fixedMelds.map (partiallyRestoredMeld
+          (fun other => if other = suit then true else restored other)) =
+            input.fixedMelds.map (partiallyRestoredMeld restored) at hmelds
+        simp only [redLocation, hzero, Nat.lt_irrefl, ↓reduceIte, hfind,
+          applyRedLocation_zero_identity, hstand, hmelds]
+    | some index =>
+        obtain ⟨hindex, hred, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hfind
+        let meld := melds[index]
+        have hget : melds[index]? = some meld := by
+          exact List.getElem?_eq_getElem hindex
+        have hred' : meld.tiles.count (.akaFive suit) > 0 := of_decide_eq_true hred
+        obtain ⟨_, hone, hothers⟩ :=
+          validForKey37_unique_red_meld input suit hvalid index meld hget hred'
+        have hstep := applyRedLocation_partialMelds
+          (partiallyRestoredStanding input.standing restored) melds restored
+          suit index meld hrestored hget hone hothers
+        change input.fixedMelds.findIdx?
+          (fun meld => meld.tiles.count (.akaFive suit) > 0) = some index at hfind
+        simp only [redLocation, hzero, Nat.lt_irrefl, ↓reduceIte, hfind, hstand]
+        exact hstep
+
+private theorem partiallyRestoredMeld_none
+    (meld : FixedMeld) (hcomposition : meld.hasValidComposition = true) :
+    partiallyRestoredMeld (fun _ => false) meld = FixedMeld.ofShape meld.shape := by
+  have htiles : meld.tiles.map Tile37.normalized = meld.shape.occupiedTiles :=
+    of_decide_eq_true hcomposition
+  cases meld with
+  | mk shape tiles =>
+      change ({ shape := shape, tiles := tiles.map (partiallyRestoredTile (fun _ => false)) } :
+        FixedMeld) = { shape := shape, tiles := shape.occupiedTiles.map Tile37.normal }
+      congr 1
+      rw [← htiles, Multiset.map_map]
+      apply Multiset.map_congr rfl
+      intro tile _
+      cases tile <;> rfl
+
+private theorem partiallyRestoredMeld_all (meld : FixedMeld) :
+    partiallyRestoredMeld (fun _ => true) meld = meld := by
+  cases meld with
+  | mk shape tiles =>
+      change ({ shape := shape, tiles := tiles.map (partiallyRestoredTile (fun _ => true)) } :
+        FixedMeld) = { shape := shape, tiles := tiles }
+      congr 1
+      calc
+        _ = tiles.map id := by
+          apply Multiset.map_congr rfl
+          intro tile _
+          cases tile <;> rfl
+        _ = tiles := Multiset.map_id tiles
+
+theorem HandSnapshotKey37.red_restoration
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ()) :
+    let sorted := sortFixedMelds input.fixedMelds
+    let ordinary : HandSnapshot :=
+      { standing := Tile37Counts.fromNormalized input.normalizedStanding,
+        fixedMelds := sorted.map (fun meld => FixedMeld.ofShape meld.shape) }
+    ∃ afterMan afterPin decoded,
+      applyRedLocation ordinary .man (redLocation input sorted .man) = .ok afterMan ∧
+      applyRedLocation afterMan .pin (redLocation input sorted .pin) = .ok afterPin ∧
+      applyRedLocation afterPin .sou (redLocation input sorted .sou) = .ok decoded ∧
+      decoded.Equivalent input := by
+  let sorted := sortFixedMelds input.fixedMelds
+  let sortedInput : HandSnapshot := { input with fixedMelds := sorted }
+  let first : Suit → Bool := fun other => if other = .man then true else false
+  let second : Suit → Bool := fun other => if other = .pin then true else first other
+  let afterMan : HandSnapshot :=
+    { standing := partiallyRestoredStanding input.standing first,
+      fixedMelds := sorted.map (partiallyRestoredMeld first) }
+  let afterPin : HandSnapshot :=
+    { standing := partiallyRestoredStanding input.standing second,
+      fixedMelds := sorted.map (partiallyRestoredMeld second) }
+  have hperm : sorted.Perm input.fixedMelds := sortFixedMelds_perm input.fixedMelds
+  have hequivalent : sortedInput.Equivalent input := ⟨rfl, hperm⟩
+  have hsortedValid : sortedInput.validForKey37 = .ok () := by
+    rw [HandSnapshot.validForKey37_perm sortedInput input hequivalent]
+    exact hvalid
+  have hbaseMelds :
+      sorted.map (partiallyRestoredMeld (fun _ => false)) =
+        sorted.map (fun meld => FixedMeld.ofShape meld.shape) := by
+    apply List.map_congr_left
+    intro meld hmem
+    apply partiallyRestoredMeld_none
+    exact List.all_eq_true.mp
+      (validForKey37_success_meld_composition sortedInput hsortedValid) meld hmem
+  have hman := applyRedLocation_partialSnapshot sortedInput hsortedValid
+    (fun _ => false) .man rfl
+  have hpin := applyRedLocation_partialSnapshot sortedInput hsortedValid first .pin rfl
+  have hsou := applyRedLocation_partialSnapshot sortedInput hsortedValid second .sou rfl
+  have hmask :
+      (fun other => if other = .sou then true else second other) = (fun _ => true) := by
+    funext suit
+    cases suit <;> rfl
+  have hfinalStanding :
+      partiallyRestoredStanding input.standing
+          (fun other => if other = .sou then true else second other) = input.standing := by
+    rw [hmask, partiallyRestoredStanding_all]
+  have hfinalMelds :
+      sorted.map (partiallyRestoredMeld
+          (fun other => if other = .sou then true else second other)) = sorted := by
+    rw [hmask]
+    have h := List.map_congr_left
+      (l := sorted) (f := partiallyRestoredMeld (fun _ => true)) (g := id)
+      (fun meld _ => partiallyRestoredMeld_all meld)
+    simpa using h
+  change ∃ a b decoded,
+    applyRedLocation
+        { standing := Tile37Counts.fromNormalized input.normalizedStanding,
+          fixedMelds := sorted.map (fun meld => FixedMeld.ofShape meld.shape) }
+        .man (redLocation input sorted .man) = .ok a ∧
+      applyRedLocation a .pin (redLocation input sorted .pin) = .ok b ∧
+      applyRedLocation b .sou (redLocation input sorted .sou) = .ok decoded ∧
+      decoded.Equivalent input
+  refine ⟨afterMan, afterPin, sortedInput, ?_, ?_, ?_, hequivalent⟩
+  · simpa only [sortedInput, afterMan, first, partiallyRestoredStanding_none,
+      HandSnapshot.normalizedStanding, hbaseMelds, redLocation] using hman
+  · simpa only [sortedInput, afterMan, afterPin, second, redLocation] using hpin
+  · simpa only [sortedInput, afterPin, hfinalStanding, hfinalMelds, redLocation] using hsou
+
+theorem HandSnapshotKey37.encode_valid
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ()) :
+    ∃ key, HandSnapshotKey37.encode input = .ok key :=
+  HandSnapshotKey37.encode_of_red_restoration input hvalid
+    (HandSnapshotKey37.red_restoration input hvalid)
+
+theorem HandSnapshotKey37.valid_encode_decode
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ()) :
+    ∃ key decoded,
+      HandSnapshotKey37.encode input = .ok key ∧
+      HandSnapshotKey37.decode key = .ok decoded ∧
+      input.Equivalent decoded := by
+  obtain ⟨key, hencode⟩ := HandSnapshotKey37.encode_valid input hvalid
+  obtain ⟨decoded, hdecode, hequivalent⟩ :=
+    HandSnapshotKey37.encode_success_decode input key hencode
+  exact ⟨key, decoded, hencode, hdecode, hequivalent⟩
 
 private theorem sortedFixedMelds_ofShape_no_red
     (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ())

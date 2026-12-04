@@ -78,8 +78,13 @@ assert_no_sorry meldedHandDecodeBase_success_lt_max
 assert_no_sorry meldedHandDecodeBeforeValidation_parts
 assert_no_sorry HandSnapshotKey37.encode_of_unchecked_roundtrip
 assert_no_sorry HandSnapshotKey37.encode_of_red_restoration
+assert_no_sorry HandSnapshotKey37.red_restoration
+assert_no_sorry HandSnapshotKey37.encode_valid
+assert_no_sorry HandSnapshotKey37.valid_encode_decode
 assert_no_sorry HandSnapshotKey37.encode_valid_no_red
 assert_no_sorry HandSnapshotKey37.encode_valid_no_red_melds
+assert_no_sorry validForKey37_red_occupancy_bound
+assert_no_sorry validForKey37_unique_red_meld
 assert_no_sorry fixedComboUnrank_go_complete
 assert_no_sorry fixedComboUnrank_complete
 assert_no_sorry fixedComboUnrank_go_rank_facts
@@ -268,6 +273,19 @@ example :
             ((Tile.all.drop 27).take 5).map Tile37.normal),
         fixedMelds := [redChi, chi123 0] }
      roundTrips input) = true := by
+  native_decide
+
+example :
+    (let redPon := FixedMeld.ponWithTiles (.suited .pin 4) .toimen
+        (Multiset.ofList [.akaFive .pin, .normal (.suited .pin 4), .normal (.suited .pin 4)])
+     let input : HandSnapshot :=
+       { standing := Tile37Counts.ofList
+           ([.akaFive .sou] ++ ((Tile.all.drop 27).take 6).map Tile37.normal),
+         fixedMelds := [redPon, redChi] }
+     let reversed : HandSnapshot := { input with fixedMelds := input.fixedMelds.reverse }
+     match HandSnapshotKey37.encode input, HandSnapshotKey37.encode reversed with
+     | .ok first, .ok second => first == second && roundTrips input && roundTrips reversed
+     | _, _ => false) = true := by
   native_decide
 
 example :
