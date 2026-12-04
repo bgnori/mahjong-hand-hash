@@ -118,6 +118,16 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
 補助的に有限範囲を`native_decide`等で確認してもよいが、有限例の列挙を
 全域証明と取り違えない。
 
+現在、`MahjongHandHash/HandKeyProofs.lean`では次の補助性質をLeanで証明している。
+
+- `HandSnapshot.same`と`HandSnapshot.Equivalent`の一致
+- `HandSnapshotKey37.keyMax ≤ fixedKeyLimit`と現在の`keyMax`値
+- 全403個の固定面子形状indexに対する`FixedMeld.ofIndex`と`FixedMeld.index`の往復
+
+これらは個別の補助証明であり、カウント列・固定面子組の順位付け、赤牌位置、
+encode／decodeの全域性・復元性・単射性を証明したものではない。したがって、
+この証明追加だけでは下記の永続化条件を満たさず、`hand_key`の長期保存はまだ許可されない。
+
 回帰テスト・性質テストには、少なくとも以下を含める。
 
 - 赤牌が手元にある場合と固定面子にある場合、複数スートの赤牌

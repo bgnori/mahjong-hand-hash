@@ -8,6 +8,10 @@ open MahjongDomain
 
 assert_no_sorry HandSnapshotKey37.encode
 assert_no_sorry HandSnapshotKey37.decode
+assert_no_sorry HandSnapshot.same_iff_equivalent
+assert_no_sorry HandSnapshotKey37.keyMax_le_fixedKeyLimit
+assert_no_sorry fixedMeld_ofIndex_all_indices_roundtrip
+assert_no_sorry keyMax_is_expected_value
 
 def roundTrips (input : HandSnapshot) : Bool :=
   match HandSnapshotKey37.encode input with
