@@ -885,6 +885,187 @@ theorem applyRedLocation_hand_redLocation
     · rfl
   · simp [redLocation, output, normal]
 
+theorem redLocation_hand_restore
+    (input : HandSnapshot) (suit : Suit)
+    (hred : input.standing (.akaFive suit) = 1) :
+    let normal := Tile37.normal (.suited suit ⟨4, by decide⟩)
+    let ordinary : HandSnapshot :=
+      { input with standing := fun tile =>
+          if tile == normal then input.standing normal + 1
+          else if tile == .akaFive suit then 0
+          else input.standing tile }
+    redLocation input input.fixedMelds suit = 1 ∧
+      applyRedLocation ordinary suit
+        (redLocation input input.fixedMelds suit) = .ok input := by
+  dsimp only
+  have hlocation : redLocation input input.fixedMelds suit = 1 := by
+    simp [redLocation, hred]
+  refine ⟨hlocation, ?_⟩
+  rw [hlocation]
+  simp [applyRedLocation]
+  congr 1
+  congr 1
+  funext tile
+  by_cases hnormal : tile = .normal (.suited suit ⟨4, by decide⟩)
+  · subst tile
+    simp
+  · by_cases haka : tile = .akaFive suit
+    · subst tile
+      simp [hred]
+    · have hnormal' : tile ≠ .normal (.suited suit 4) := by
+        simpa using hnormal
+      simp [hnormal', haka]
+
+private theorem findIdx_set_first
+    {α : Type} (p : α → Bool) (items : List α) (index : Nat) (item : α)
+    (hindex : index < items.length) (hitem : p item = true)
+    (hbefore : ∀ i < index, ∀ value, items[i]? = some value → p value = false) :
+    (items.set index item).findIdx? p = some index := by
+  induction items generalizing index with
+  | nil => simp at hindex
+  | cons head tail ih =>
+      cases index with
+      | zero => simp [List.findIdx?_cons, hitem]
+      | succ index =>
+          have hhead : p head = false := hbefore 0 (by omega) head (by simp)
+          have htailBefore :
+              ∀ i < index, ∀ value, tail[i]? = some value → p value = false := by
+            intro i hi value hget
+            exact hbefore (i + 1) (by omega) value (by simpa using hget)
+          have htail := ih index (by simpa using hindex) htailBefore
+          simp [List.findIdx?_cons, hhead, htail]
+
+theorem applyRedLocation_meld_redLocation
+    (input : HandSnapshot) (suit : Suit) (index : Nat) (meld : FixedMeld)
+    (hget : input.fixedMelds[index]? = some meld)
+    (hnormal : meld.tiles.count (.normal (.suited suit ⟨4, by decide⟩)) > 0)
+    (hnoStandingRed : input.standing (.akaFive suit) = 0)
+    (hbefore : ∀ i < index, ∀ earlier, input.fixedMelds[i]? = some earlier →
+      earlier.tiles.count (.akaFive suit) = 0) :
+    ∃ output,
+      applyRedLocation input suit (index + 2) = .ok output ∧
+      redLocation output output.fixedMelds suit = index + 2 := by
+  let normal := Tile37.normal (.suited suit ⟨4, by decide⟩)
+  let redMeld : FixedMeld :=
+    { meld with tiles := .cons (.akaFive suit) (meld.tiles.erase normal) }
+  let output : HandSnapshot :=
+    { input with fixedMelds := input.fixedMelds.set index redMeld }
+  have hnormalMem : normal ∈ meld.tiles := Multiset.count_pos.mp hnormal
+  have hnormalMem' : Tile37.normal (.suited suit 4) ∈ meld.tiles := by
+    simpa [normal] using hnormalMem
+  have hindex : index < input.fixedMelds.length :=
+    (List.getElem?_eq_some_iff.mp hget).choose
+  have hred : redMeld.tiles.count (.akaFive suit) > 0 := by
+    simp [redMeld]
+  have hfirst :
+      (input.fixedMelds.set index redMeld).findIdx?
+        (fun m => m.tiles.count (.akaFive suit) > 0) = some index := by
+    apply findIdx_set_first _ _ _ _ hindex
+    · simpa using hred
+    · intro i hi value hvalue
+      simp [hbefore i hi value hvalue]
+  refine ⟨output, ?_, ?_⟩
+  · simp [applyRedLocation, hget, hnormalMem', output, redMeld, normal]
+    rfl
+  · simp [redLocation, output, hnoStandingRed, hfirst]
+
+private theorem list_set_getElem?_self
+    {α : Type} (items : List α) (index : Nat) (item : α)
+    (hget : items[index]? = some item) :
+    items.set index item = items := by
+  induction items generalizing index with
+  | nil => simp at hget
+  | cons head tail ih =>
+      cases index with
+      | zero =>
+          have heq : head = item := by simpa using hget
+          subst item
+          rfl
+      | succ index =>
+          simp only [List.getElem?_cons_succ] at hget
+          simp [ih index hget]
+
+theorem applyRedLocation_meld_restore
+    (input : HandSnapshot) (suit : Suit) (index : Nat) (meld : FixedMeld)
+    (hget : input.fixedMelds[index]? = some meld)
+    (hred : meld.tiles.count (.akaFive suit) > 0) :
+    let normal := Tile37.normal (.suited suit ⟨4, by decide⟩)
+    let ordinaryMeld : FixedMeld :=
+      { meld with tiles := .cons normal (meld.tiles.erase (.akaFive suit)) }
+    let ordinary : HandSnapshot :=
+      { input with fixedMelds := input.fixedMelds.set index ordinaryMeld }
+    applyRedLocation ordinary suit (index + 2) = .ok input := by
+  dsimp only
+  have hindex : index < input.fixedMelds.length :=
+    (List.getElem?_eq_some_iff.mp hget).choose
+  have hredMem : Tile37.akaFive suit ∈ meld.tiles := Multiset.count_pos.mp hred
+  have hrestore := Multiset.cons_erase hredMem
+  have hset := list_set_getElem?_self input.fixedMelds index meld hget
+  simp [applyRedLocation, hindex, Multiset.erase_cons_head,
+    hrestore, List.set_set, hset]
+  rfl
+
+theorem replaceNormalWithRed_preserves_normalized
+    (tiles : Multiset Tile37) (suit : Suit)
+    (hnormal : Tile37.normal (.suited suit ⟨4, by decide⟩) ∈ tiles) :
+    (Multiset.cons (.akaFive suit)
+      (tiles.erase (.normal (.suited suit ⟨4, by decide⟩)))).map
+        Tile37.normalized = tiles.map Tile37.normalized := by
+  have hrestore := Multiset.cons_erase hnormal
+  calc
+    _ = (Multiset.cons (.normal (.suited suit ⟨4, by decide⟩))
+      (tiles.erase (.normal (.suited suit ⟨4, by decide⟩)))).map
+        Tile37.normalized := by simp [Tile37.normalized]
+    _ = tiles.map Tile37.normalized := by rw [hrestore]
+
+theorem replaceRedWithNormal_preserves_normalized
+    (tiles : Multiset Tile37) (suit : Suit)
+    (hred : Tile37.akaFive suit ∈ tiles) :
+    (Multiset.cons (.normal (.suited suit ⟨4, by decide⟩))
+      (tiles.erase (.akaFive suit))).map Tile37.normalized =
+        tiles.map Tile37.normalized := by
+  have hrestore := Multiset.cons_erase hred
+  calc
+    _ = (Multiset.cons (.akaFive suit) (tiles.erase (.akaFive suit))).map
+      Tile37.normalized := by simp [Tile37.normalized]
+    _ = tiles.map Tile37.normalized := by rw [hrestore]
+
+theorem redLocation_meld_restore
+    (input : HandSnapshot) (suit : Suit) (index : Nat) (meld : FixedMeld)
+    (hget : input.fixedMelds[index]? = some meld)
+    (hred : meld.tiles.count (.akaFive suit) > 0)
+    (hnoStandingRed : input.standing (.akaFive suit) = 0)
+    (hbefore : ∀ i < index, ∀ earlier, input.fixedMelds[i]? = some earlier →
+      earlier.tiles.count (.akaFive suit) = 0) :
+    let normal := Tile37.normal (.suited suit ⟨4, by decide⟩)
+    let ordinaryMeld : FixedMeld :=
+      { meld with tiles := .cons normal (meld.tiles.erase (.akaFive suit)) }
+    let ordinary : HandSnapshot :=
+      { input with fixedMelds := input.fixedMelds.set index ordinaryMeld }
+    redLocation input input.fixedMelds suit = index + 2 ∧
+      applyRedLocation ordinary suit (redLocation input input.fixedMelds suit) =
+        .ok input ∧
+      ordinaryMeld.tiles.map Tile37.normalized =
+        meld.tiles.map Tile37.normalized := by
+  dsimp only
+  have hindex : index < input.fixedMelds.length :=
+    (List.getElem?_eq_some_iff.mp hget).choose
+  have hfirst :
+      input.fixedMelds.findIdx?
+        (fun m => m.tiles.count (.akaFive suit) > 0) = some index := by
+    rw [← list_set_getElem?_self input.fixedMelds index meld hget]
+    apply findIdx_set_first _ _ _ _ hindex
+    · simpa using hred
+    · intro i hi value hvalue
+      simp [hbefore i hi value hvalue]
+  have hlocation : redLocation input input.fixedMelds suit = index + 2 := by
+    simp [redLocation, hnoStandingRed, hfirst]
+  refine ⟨hlocation, ?_, ?_⟩
+  · rw [hlocation]
+    exact applyRedLocation_meld_restore input suit index meld hget hred
+  · exact replaceRedWithNormal_preserves_normalized meld.tiles suit
+      (Multiset.count_pos.mp hred)
+
 theorem applyRedLocation_single_meld_redLocation
     (input : HandSnapshot) (meld : FixedMeld) (suit : Suit)
     (hnormal :
@@ -916,6 +1097,24 @@ theorem applyRedLocation_single_meld_redLocation
 theorem applyRedLocation_zero_identity (input : HandSnapshot) (suit : Suit) :
     applyRedLocation input suit 0 = .ok input := by
   rfl
+
+theorem redLocation_zero_of_absent
+    (input : HandSnapshot) (suit : Suit)
+    (hstanding : input.standing (.akaFive suit) = 0)
+    (hmelds : ∀ meld ∈ input.fixedMelds,
+      meld.tiles.count (.akaFive suit) = 0) :
+    redLocation input input.fixedMelds suit = 0 ∧
+      applyRedLocation input suit (redLocation input input.fixedMelds suit) =
+        .ok input := by
+  have hfind :
+      input.fixedMelds.findIdx?
+        (fun meld => meld.tiles.count (.akaFive suit) > 0) = none := by
+    apply List.findIdx?_eq_none_iff.mpr
+    intro meld hmem
+    simp [hmelds meld hmem]
+  have hlocation : redLocation input input.fixedMelds suit = 0 := by
+    simp [redLocation, hstanding, hfind]
+  exact ⟨hlocation, by rw [hlocation]; exact applyRedLocation_zero_identity input suit⟩
 
 theorem meldKeySegments_positive :
     (List.range 5).all (fun meldCount =>
