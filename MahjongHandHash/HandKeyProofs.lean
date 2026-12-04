@@ -737,6 +737,13 @@ theorem meldKeyOffset_fourteen_starts_after_thirteen (meldCount : Nat) :
         countDigitsExactly Tile.all (13 - 3 * meldCount) * fixedComboCount meldCount := by
   simp [meldKeyOffset]
 
+theorem meldKeyOffset_next_starts_after_fourteen (meldCount : Nat) :
+    meldKeyOffset (meldCount + 1) false =
+      meldKeyOffset meldCount true +
+        countDigitsExactly Tile.all (14 - 3 * meldCount) * fixedComboCount meldCount := by
+  rw [meldKeyOffset_thirteen_fourteen_step,
+    meldKeyOffset_fourteen_starts_after_thirteen]
+
 theorem meldKeyMax_eq_after_all_meld_counts :
     meldKeyMax = meldKeyOffset 5 false := by
   simp [meldKeyMax, meldKeyOffset]
@@ -773,6 +780,36 @@ theorem redLocation_composition_injective
       man₂ + 6 * pin₂ + 36 * sou₂) :
     man₁ = man₂ ∧ pin₁ = pin₂ ∧ sou₁ = sou₂ := by
   omega
+
+theorem baseRed_injective
+    (base₁ base₂ red₁ red₂ : Nat)
+    (hred₁ : red₁ < 216) (hred₂ : red₂ < 216)
+    (hpacked : base₁ * 216 + red₁ = base₂ * 216 + red₂) :
+    base₁ = base₂ ∧ red₁ = red₂ := by
+  omega
+
+theorem applyRedLocation_hand_redLocation
+    (input : HandSnapshot) (suit : Suit)
+    (hnormal : input.standing (.normal (.suited suit ⟨4, by decide⟩)) > 0) :
+    ∃ output,
+      applyRedLocation input suit 1 = .ok output ∧
+      redLocation output output.fixedMelds suit = 1 := by
+  let normal := Tile37.normal (.suited suit ⟨4, by decide⟩)
+  let output : HandSnapshot :=
+    { input with standing := fun tile =>
+        if tile == normal then input.standing tile - 1
+        else if tile == .akaFive suit then 1
+        else input.standing tile }
+  refine ⟨output, ?_, ?_⟩
+  · simp [applyRedLocation, output, normal]
+    split
+    · simp_all
+    · rfl
+  · simp [redLocation, output, normal]
+
+theorem applyRedLocation_zero_identity (input : HandSnapshot) (suit : Suit) :
+    applyRedLocation input suit 0 = .ok input := by
+  rfl
 
 theorem meldKeySegments_positive :
     (List.range 5).all (fun meldCount =>

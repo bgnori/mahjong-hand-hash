@@ -131,10 +131,11 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
 - 全403個の固定面子indexに対する`FixedMeld.ofIndex`と`FixedMeld.index`の往復、
   形状indexの範囲・単射性、および`FixedMeld.ofIndex`の形状からindexへの逆変換
 - meld数ごとのoffsetの再帰式、13枚相当／14枚相当の開始位置、
-  `meldKeyMax`と全meld区間終端の一致
+  14枚相当区間から次meld数への連続性、`meldKeyMax`と全meld区間終端の一致
 - 各スートの赤牌位置が6未満であることと、合成位置が216未満であること
-- 3スート位置の合成値から各位置を一意に復元できること、および全meld数における
-  13枚相当／14枚相当の各基底区間が空でないこと
+- 3スート位置の合成値および`base * 216 + red`から各成分を一意に復元できること
+- 赤牌を手牌に適用すると位置1として読み取れること、および位置0の適用が恒等であること
+- 全meld数における13枚相当／14枚相当の各基底区間が空でないこと
 - `countDigitsExactly`と独立したbounded-vector DPとの照合（変数数0〜34、合計0〜14）、
   および`fixedWays`と独立したbounded-combination DPとの照合
 

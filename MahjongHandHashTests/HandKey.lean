@@ -37,7 +37,11 @@ assert_no_sorry meldKeyMax_eq_after_all_meld_counts
 assert_no_sorry redLocation_lt_six
 assert_no_sorry redLocation_composition_lt_216
 assert_no_sorry redLocation_composition_injective
+assert_no_sorry baseRed_injective
+assert_no_sorry applyRedLocation_hand_redLocation
+assert_no_sorry applyRedLocation_zero_identity
 assert_no_sorry meldKeySegments_positive
+assert_no_sorry meldKeyOffset_next_starts_after_fourteen
 
 def roundTrips (input : HandSnapshot) : Bool :=
   match HandSnapshotKey37.encode input with
