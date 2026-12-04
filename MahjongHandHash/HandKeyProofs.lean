@@ -882,6 +882,30 @@ theorem fixedWays_succ_decomposition
     (List.mem_range.mpr hremaining)
   exact of_decide_eq_true hentry
 
+theorem fixedComboRank_singleton (index : Nat) :
+    fixedComboRank [index] = index := by
+  simp [fixedComboRank, fixedComboRankFrom, fixedWays]
+  omega
+
+theorem fixedComboUnrank_singleton_finite :
+    (List.range 404).all (fun rank =>
+      (fixedComboUnrank 1 rank == some [rank]) == (rank < 403)) = true := by
+  native_decide
+
+theorem fixedComboUnrank_rank_two_melds :
+    (List.range (fixedComboCount 2)).all (fun rank =>
+      match fixedComboUnrank 2 rank with
+      | none => false
+      | some indices => fixedComboRank indices == rank) = true := by
+  native_decide
+
+theorem fixedComboRank_unrank_two_melds :
+    (List.range 403).all (fun first =>
+      (List.range (403 - first)).all (fun offset =>
+        fixedComboUnrank 2 (fixedComboRank [first, first + offset]) ==
+          some [first, first + offset])) = true := by
+  native_decide
+
 theorem keyMax_is_expected_value :
     HandSnapshotKey37.keyMax = 4418217390040200 := by
   native_decide

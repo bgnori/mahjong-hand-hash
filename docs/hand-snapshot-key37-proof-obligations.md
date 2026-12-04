@@ -139,6 +139,8 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
 - `countDigitsExactly`と独立したbounded-vector DPとの照合（変数数0〜34、合計0〜14）、
   その有限対象域での再帰的分解、および`fixedWays`と独立した
   bounded-combination DPとの照合と、最小indexで分ける組合せ数の再帰式
+- 1個の固定面子に対するrank式、および403個の形状indexと範囲外1値に対するunrank照合
+- 固定面子が2個の場合の全rankと全整列組に対するrank／unrank往復
 
 これらの証明は、encodeが成功した場合の安全性・復元性と、decodeの正準往復を
 保証する。一方、有効入力すべてに対するencode成功はまだ証明していない。
