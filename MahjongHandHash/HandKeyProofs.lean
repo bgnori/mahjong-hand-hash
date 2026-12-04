@@ -2,6 +2,7 @@ module
 
 public import MahjongHandHash.HandKey
 public import Mathlib.Algebra.BigOperators.Group.Finset.Basic
+public import Mathlib.Data.Fintype.Pi
 public meta import MahjongHandHash.HandKey
 
 @[expose] public section
@@ -114,6 +115,24 @@ theorem countsFromDigits_tileAll_map (counts : TileCounts) :
   simp only [List.count_replicate]
   simp only [beq_iff_eq]
   rw [list_sum_if_eq Tile.all target counts tileAll_nodup (Tile.mem_all target)]
+
+theorem countsFromDigits_map_tileAll
+    (digits : List Nat) (hlength : digits.length = Tile.all.length) :
+    Tile.all.map (countsFromDigits digits) = digits := by
+  let counts : TileCounts := fun tile => digits.getD (Tile.all.idxOf tile) 0
+  have hmap : Tile.all.map counts = digits := by
+    apply List.ext_getElem
+    · simpa using hlength.symm
+    · intro index hleft hright
+      have htile : index < Tile.all.length := by simpa using hleft
+      rw [List.getElem_map]
+      change digits.getD (Tile.all.idxOf Tile.all[index]) 0 = digits[index]
+      rw [tileAll_nodup.idxOf_getElem index htile,
+        List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hright]
+      rfl
+  have hcounts := countsFromDigits_tileAll_map counts
+  rw [hmap] at hcounts
+  rw [hcounts, hmap]
 
 def boundedVectorCountRow (previous : List Nat) (maxTotal : Nat) : List Nat :=
   (List.range (maxTotal + 1)).map fun total =>
@@ -1513,7 +1532,7 @@ theorem vectorDigitsUnrankCount_first_digit
   simp [vectorDigitsUnrankCount, hchoose, hdigit]
 
 theorem vectorDigitsUnrankCount_valid
-    (count total rank : Nat) (hcount : count < 34) (htotal : total < 15)
+    (count total rank : Nat) (hcount : count ≤ 34) (htotal : total < 15)
     (hrank :
       rank < countDigitsExactly (List.replicate count (.honor 0)) total) :
     (vectorDigitsUnrankCount count total rank).1.length = count ∧
@@ -1600,6 +1619,85 @@ theorem vectorDigitsUnrankCount_rank
       rw [hprefix, ← htail]
       exact hrankDecomp
 
+def BoundedDigitVector (count total : Nat) :=
+  {digits : Fin count → Fin 5 // (List.ofFn fun i => (digits i).val).sum = total}
+
+instance (count total : Nat) : Fintype (BoundedDigitVector count total) :=
+  inferInstanceAs (Fintype
+    {digits : Fin count → Fin 5 // (List.ofFn fun i => (digits i).val).sum = total})
+
+theorem countDigitsExactly_eq_boundedDigitVector_card
+    (count total : Nat) (hcount : count ≤ 34) (htotal : total < 15) :
+    countDigitsExactly (List.replicate count (.honor 0)) total =
+      Fintype.card (BoundedDigitVector count total) := by
+  let rankVector (vector : BoundedDigitVector count total) :
+      Fin (countDigitsExactly (List.replicate count (.honor 0)) total) :=
+    ⟨vectorRankDigits (List.ofFn fun i => (vector.val i).val) total,
+      (vectorDigitsUnrankCount_roundtrip count
+        (List.ofFn fun i => (vector.val i).val) total hcount htotal
+        (by simp) vector.property
+        (by
+          intro digit hmem
+          obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hmem
+          exact (vector.val i).isLt)).1⟩
+  have hinjective : Function.Injective rankVector := by
+    intro left right heq
+    have hleft := vectorDigitsUnrankCount_roundtrip count
+      (List.ofFn fun i => (left.val i).val) total hcount htotal
+      (by simp) left.property
+      (by
+        intro digit hmem
+        obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hmem
+        exact (left.val i).isLt)
+    have hright := vectorDigitsUnrankCount_roundtrip count
+      (List.ofFn fun i => (right.val i).val) total hcount htotal
+      (by simp) right.property
+      (by
+        intro digit hmem
+        obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hmem
+        exact (right.val i).isLt)
+    have hranks : vectorRankDigits (List.ofFn fun i => (left.val i).val) total =
+        vectorRankDigits (List.ofFn fun i => (right.val i).val) total :=
+      congrArg Fin.val heq
+    have hunrank := congrArg (vectorDigitsUnrankCount count total) hranks
+    rw [hleft.2, hright.2] at hunrank
+    have hlists :
+        List.ofFn (fun i => (left.val i).val) =
+          List.ofFn (fun i => (right.val i).val) :=
+      congrArg Prod.fst hunrank
+    have hvalues := List.ofFn_inj.mp hlists
+    apply Subtype.ext
+    funext i
+    apply Fin.ext
+    exact congrFun hvalues i
+  have hsurjective : Function.Surjective rankVector := by
+    intro rank
+    let digits := (vectorDigitsUnrankCount count total rank.val).1
+    have hvalid := vectorDigitsUnrankCount_valid count total rank.val
+      hcount htotal rank.isLt
+    have hlength : digits.length = count := hvalid.1
+    have hdigit (i : Fin count) : digits[i.val]'(by omega) < 5 :=
+      hvalid.2.2.1 _ (List.getElem_mem (by omega))
+    let vector : Fin count → Fin 5 :=
+      fun i => ⟨digits[i.val]'(by omega), hdigit i⟩
+    have hlist : List.ofFn (fun i => (vector i).val) = digits := by
+      apply List.ext_getElem
+      · simp [hlength]
+      · intro i hleft hright
+        simp only [List.getElem_ofFn]
+        rfl
+    have hsum : (List.ofFn fun i => (vector i).val).sum = total := by
+      rw [hlist]
+      exact hvalid.2.1
+    refine ⟨⟨vector, hsum⟩, ?_⟩
+    apply Fin.ext
+    change vectorRankDigits (List.ofFn fun i => (vector i).val) total = rank.val
+    rw [hlist]
+    exact (vectorDigitsUnrankCount_rank count total rank.val
+      hcount htotal rank.isLt).symm
+  have hcard := Fintype.card_congr (Equiv.ofBijective rankVector ⟨hinjective, hsurjective⟩)
+  simpa using hcard.symm
+
 theorem vectorRank_unrank_tileCounts
     (counts : TileCounts) (total : Nat) (htotal : total < 15)
     (hsum : (Tile.all.map counts).sum = total)
@@ -1615,6 +1713,41 @@ theorem vectorRank_unrank_tileCounts
   unfold vectorDigitsUnrank vectorRank
   rw [Tile.all_length]
   exact congrArg Prod.fst hdigits.2
+
+theorem countsFromDigits_unrank_valid
+    (total rank : Nat) (htotal : total < 15)
+    (hrank : rank < countDigitsExactly Tile.all total) :
+    let counts := countsFromDigits (vectorDigitsUnrank total rank)
+    counts.total = total ∧
+      (∀ tile, counts tile < 5) ∧
+      vectorRank counts total = rank := by
+  let digits := vectorDigitsUnrank total rank
+  have hrank' :
+      rank < countDigitsExactly (List.replicate 34 (.honor 0)) total := by
+    simpa [countDigitsExactly, Tile.all_length] using hrank
+  have hvalid := vectorDigitsUnrankCount_valid 34 total rank (by omega) htotal hrank'
+  have hlength : digits.length = Tile.all.length := by
+    simpa [digits, vectorDigitsUnrank, Tile.all_length] using hvalid.1
+  have hsum : digits.sum = total := by
+    simpa [digits, vectorDigitsUnrank, Tile.all_length] using hvalid.2.1
+  have hdigits : ∀ digit ∈ digits, digit < 5 := by
+    simpa [digits, vectorDigitsUnrank, Tile.all_length] using hvalid.2.2.1
+  have hmap := countsFromDigits_map_tileAll digits hlength
+  have hrankDigits := vectorDigitsUnrankCount_rank 34 total rank (by omega) htotal hrank'
+  change (countsFromDigits digits).total = total ∧
+    (∀ tile, countsFromDigits digits tile < 5) ∧
+    vectorRank (countsFromDigits digits) total = rank
+  refine ⟨?_, ?_, ?_⟩
+  · rw [TileCounts.total_eq_tileAll_sum, hmap, hsum]
+  · intro tile
+    have hmem : countsFromDigits digits tile ∈
+        Tile.all.map (countsFromDigits digits) :=
+      List.mem_map.mpr ⟨tile, Tile.mem_all tile, rfl⟩
+    rw [hmap] at hmem
+    exact hdigits _ hmem
+  · change vectorRankDigits (Tile.all.map (countsFromDigits digits)) total = rank
+    rw [hmap]
+    simpa [digits, vectorDigitsUnrank, Tile.all_length] using hrankDigits.symm
 
 theorem countsFromDigits_tileCounts_rank_roundtrip
     (counts : TileCounts) (htotal : counts.total < 15)
@@ -3015,6 +3148,236 @@ theorem fixedComboUnrank_rank_success
   obtain ⟨hlen, hrank⟩ := hfacts
   rw [fixedComboRank, hlen]
   exact hrank
+
+theorem fixedComboUnrank_go_output_valid
+    (minimum remaining rank : Nat) (output : List Nat)
+    (hminimum : minimum < 403) (hremaining : remaining ≤ 4)
+    (hrank : rank < fixedWays minimum remaining)
+    (hdecode : fixedComboUnrank.go minimum remaining rank = some output) :
+    output.length = remaining ∧
+      List.Pairwise (· ≤ ·) output ∧
+      ∀ index ∈ output, minimum ≤ index ∧ index < 403 := by
+  induction remaining generalizing minimum rank output with
+  | zero =>
+      rw [fixedComboUnrank.go.eq_1] at hdecode
+      have hrankZero : rank = 0 := by simpa [fixedWays] using hrank
+      subst rank
+      simp at hdecode
+      subst output
+      simp
+  | succ remaining ih =>
+      rw [fixedComboUnrank.go.eq_1] at hdecode
+      have hnonzero : remaining + 1 ≠ 0 := by omega
+      rw [ite_eq_right hnonzero] at hdecode
+      obtain ⟨selected, residual, hchoose, hminimumSelected,
+        hselected, _, hresidual⟩ :=
+        fixedComboChoose_success remaining minimum rank (by omega) hminimum hrank
+      rw [hchoose] at hdecode
+      simp only [Nat.succ_sub_one] at hdecode
+      cases htail : fixedComboUnrank.go selected remaining residual with
+      | none => simp [htail] at hdecode
+      | some rest =>
+          simp [htail] at hdecode
+          have hout : output = selected :: rest := hdecode.symm
+          subst output
+          obtain ⟨hlen, hsorted, hrange⟩ :=
+            ih selected residual rest hselected (by omega) hresidual htail
+          refine ⟨by simp [hlen], ?_, ?_⟩
+          · apply List.pairwise_cons.mpr
+            exact ⟨fun index hmem => (hrange index hmem).1, hsorted⟩
+          · intro index hmem
+            rcases List.mem_cons.mp hmem with rfl | hmem
+            · exact ⟨hminimumSelected, hselected⟩
+            · obtain ⟨hlower, hupper⟩ := hrange index hmem
+              exact ⟨hminimumSelected.trans hlower, hupper⟩
+
+theorem fixedComboUnrank_output_valid
+    (meldCount rank : Nat) (indices : List Nat)
+    (hmeldCount : meldCount ≤ 4) (hrank : rank < fixedComboCount meldCount)
+    (hdecode : fixedComboUnrank meldCount rank = some indices) :
+    indices.length = meldCount ∧
+      List.Pairwise (· ≤ ·) indices ∧
+      ∀ index ∈ indices, index < 403 := by
+  change fixedComboUnrank.go 0 meldCount rank = some indices at hdecode
+  have h := fixedComboUnrank_go_output_valid 0 meldCount rank indices
+    (by omega) hmeldCount (by simpa [fixedComboCount] using hrank) hdecode
+  exact ⟨h.1, h.2.1, fun index hmem => (h.2.2 index hmem).2⟩
+
+def SortedFixedMeldVector (count : Nat) :=
+  {indices : Fin count → Fin 403 //
+    List.Pairwise (· ≤ ·) (List.ofFn fun i => (indices i).val)}
+
+instance (count : Nat) : Fintype (SortedFixedMeldVector count) :=
+  inferInstanceAs (Fintype {indices : Fin count → Fin 403 //
+    List.Pairwise (· ≤ ·) (List.ofFn fun i => (indices i).val)})
+
+theorem fixedComboCount_eq_sortedFixedMeldVector_card
+    (count : Nat) (hcount : count ≤ 4) :
+    fixedComboCount count = Fintype.card (SortedFixedMeldVector count) := by
+  have hrange (vector : SortedFixedMeldVector count) :
+      ∀ index ∈ List.ofFn (fun i => (vector.val i).val), index < 403 := by
+    intro index hmem
+    obtain ⟨i, rfl⟩ := List.mem_ofFn.mp hmem
+    exact (vector.val i).isLt
+  have hbound (vector : SortedFixedMeldVector count) :
+      fixedComboRank (List.ofFn fun i => (vector.val i).val) <
+        fixedComboCount count := by
+    have h := fixedComboRankFrom_sorted_bound 0
+      (List.ofFn fun i => (vector.val i).val)
+      (by simpa using hcount) vector.property (hrange vector) (by simp)
+    simpa [fixedComboRank, fixedComboCount] using h
+  let rankVector (vector : SortedFixedMeldVector count) : Fin (fixedComboCount count) :=
+    ⟨fixedComboRank (List.ofFn fun i => (vector.val i).val), hbound vector⟩
+  have hinjective : Function.Injective rankVector := by
+    intro left right heq
+    have hleft := fixedComboUnrank_sorted_roundtrip
+      (List.ofFn fun i => (left.val i).val) (by simpa using hcount)
+      left.property (hrange left)
+    have hright := fixedComboUnrank_sorted_roundtrip
+      (List.ofFn fun i => (right.val i).val) (by simpa using hcount)
+      right.property (hrange right)
+    simp only [List.length_ofFn] at hleft hright
+    have hranks : fixedComboRank (List.ofFn fun i => (left.val i).val) =
+        fixedComboRank (List.ofFn fun i => (right.val i).val) :=
+      congrArg Fin.val heq
+    have hunrank := congrArg (fixedComboUnrank count) hranks
+    rw [hleft, hright] at hunrank
+    have hlists :
+        List.ofFn (fun i => (left.val i).val) =
+          List.ofFn (fun i => (right.val i).val) :=
+      Option.some.inj hunrank
+    have hvalues := List.ofFn_inj.mp hlists
+    apply Subtype.ext
+    funext i
+    apply Fin.ext
+    exact congrFun hvalues i
+  have hsurjective : Function.Surjective rankVector := by
+    intro rank
+    obtain ⟨indices, hunrank⟩ :=
+      fixedComboUnrank_complete count rank.val hcount rank.isLt
+    obtain ⟨hlength, hsorted, hrangeIndices⟩ :=
+      fixedComboUnrank_output_valid count rank.val indices hcount rank.isLt hunrank
+    have hindex (i : Fin count) : indices[i.val]'(by omega) < 403 :=
+      hrangeIndices _ (List.getElem_mem (by omega))
+    let vector : Fin count → Fin 403 :=
+      fun i => ⟨indices[i.val]'(by omega), hindex i⟩
+    have hlist : List.ofFn (fun i => (vector i).val) = indices := by
+      apply List.ext_getElem
+      · simp [hlength]
+      · intro i hleft hright
+        simp only [List.getElem_ofFn]
+        rfl
+    have hpair : List.Pairwise (· ≤ ·) (List.ofFn fun i => (vector i).val) := by
+      rw [hlist]
+      exact hsorted
+    refine ⟨⟨vector, hpair⟩, ?_⟩
+    apply Fin.ext
+    change fixedComboRank (List.ofFn fun i => (vector i).val) = rank.val
+    rw [hlist]
+    exact fixedComboUnrank_rank_success count rank.val indices hcount rank.isLt hunrank
+  have hcard := Fintype.card_congr (Equiv.ofBijective rankVector ⟨hinjective, hsurjective⟩)
+  simpa using hcard.symm
+
+theorem fixedMeld_ofIndex_exists
+    (index : Nat) (hindex : index < 403) :
+    ∃ meld, FixedMeld.ofIndex index = some meld ∧ meld.index = index := by
+  have h := List.all_eq_true.mp fixedMeld_ofIndex_all_indices_roundtrip
+    index (List.mem_range.mpr hindex)
+  have hround : (FixedMeld.ofIndex index).map FixedMeld.index = some index :=
+    beq_iff_eq.mp h
+  cases hdecode : FixedMeld.ofIndex index with
+  | none => simp [hdecode] at hround
+  | some meld =>
+      refine ⟨meld, rfl, ?_⟩
+      simpa [hdecode] using hround
+
+theorem meldedHandDecodeBase_segment_complete
+    (meldCount segmentRank : Nat) (base14 : Bool)
+    (hmeldCount : meldCount < 5)
+    (hrank : segmentRank <
+      countDigitsExactly Tile.all
+        (if base14 then 14 - 3 * meldCount else 13 - 3 * meldCount) *
+          fixedComboCount meldCount) :
+    let total := if base14 then 14 - 3 * meldCount else 13 - 3 * meldCount
+    let handCount := countDigitsExactly Tile.all total
+    let fixedRank := segmentRank / handCount
+    let handRank := segmentRank % handCount
+    ∃ indices,
+      fixedComboUnrank meldCount fixedRank = some indices ∧
+      indices.length = meldCount ∧
+      List.Pairwise (· ≤ ·) indices ∧
+      (∀ index ∈ indices, index < 403) ∧
+      meldedHandDecodeBase (Int.ofNat (meldKeyOffset meldCount base14 + segmentRank)) =
+        .ok { standing := Tile37Counts.fromNormalized
+                (countsFromDigits (vectorDigitsUnrank total handRank)),
+              fixedMelds := (indices.map FixedMeld.ofIndex).filterMap id } := by
+  let total := if base14 then 14 - 3 * meldCount else 13 - 3 * meldCount
+  let handCount := countDigitsExactly Tile.all total
+  let fixedRank := segmentRank / handCount
+  let handRank := segmentRank % handCount
+  have hfixed : fixedRank < fixedComboCount meldCount := by
+    apply Nat.div_lt_of_lt_mul
+    simpa [handCount, total, Nat.mul_comm] using hrank
+  obtain ⟨indices, hunrank⟩ :=
+    fixedComboUnrank_complete meldCount fixedRank (by omega) hfixed
+  obtain ⟨hlength, hsorted, hrange⟩ :=
+    fixedComboUnrank_output_valid meldCount fixedRank indices (by omega) hfixed hunrank
+  have hany : (indices.map FixedMeld.ofIndex).any Option.isNone = false := by
+    apply List.any_eq_false.mpr
+    intro option hmem
+    obtain ⟨index, hindex, rfl⟩ := List.mem_map.mp hmem
+    obtain ⟨meld, hdecode, _⟩ := fixedMeld_ofIndex_exists index (hrange index hindex)
+    simp [hdecode]
+  refine ⟨indices, hunrank, hlength, hsorted, hrange, ?_⟩
+  rw [meldedHandDecodeBase_segment meldCount segmentRank base14 hmeldCount hrank]
+  change meldedHandDecodeBase.decodeSegment _ meldCount total handCount
+    (fixedComboCount meldCount) segmentRank = _
+  change segmentRank / handCount < fixedComboCount meldCount at hfixed
+  change fixedComboUnrank meldCount (segmentRank / handCount) = some indices at hunrank
+  simp only [meldedHandDecodeBase.decodeSegment, Nat.not_le_of_gt hfixed,
+    ↓reduceIte, hunrank, hany, Bool.false_eq_true]
+  rfl
+
+private theorem meldKeyOffset_exists_segment
+    (limit key : Nat) (hkey : key < meldKeyOffset limit false) :
+    ∃ meldCount base14 segmentRank,
+      meldCount < limit ∧
+      segmentRank <
+        countDigitsExactly Tile.all
+          (if base14 then 14 - 3 * meldCount else 13 - 3 * meldCount) *
+            fixedComboCount meldCount ∧
+      key = meldKeyOffset meldCount base14 + segmentRank := by
+  induction limit with
+  | zero =>
+      simp [meldKeyOffset] at hkey
+  | succ limit ih =>
+      have hnext := meldKeyOffset_next_starts_after_fourteen limit
+      have hmiddle := meldKeyOffset_fourteen_starts_after_thirteen limit
+      by_cases hprevious : key < meldKeyOffset limit false
+      · obtain ⟨meldCount, base14, segmentRank, hcount, hrank, heq⟩ :=
+          ih hprevious
+        exact ⟨meldCount, base14, segmentRank, by omega, hrank, heq⟩
+      · by_cases hfirst : key < meldKeyOffset limit true
+        · refine ⟨limit, false, key - meldKeyOffset limit false, by omega, ?_, ?_⟩
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            omega
+          · omega
+        · refine ⟨limit, true, key - meldKeyOffset limit true, by omega, ?_, ?_⟩
+          · simp only [↓reduceIte]
+            omega
+          · omega
+
+theorem meldedHandDecodeBase_complete
+    (key : Nat) (hkey : key < meldKeyMax) :
+    ∃ output, meldedHandDecodeBase (Int.ofNat key) = .ok output := by
+  have hkey' : key < meldKeyOffset 5 false := by
+    simpa [meldKeyMax_eq_after_all_meld_counts] using hkey
+  obtain ⟨meldCount, base14, segmentRank, hcount, hrank, heq⟩ :=
+    meldKeyOffset_exists_segment 5 key hkey'
+  obtain ⟨indices, _, _, _, _, hdecode⟩ :=
+    meldedHandDecodeBase_segment_complete meldCount segmentRank base14 hcount hrank
+  rw [heq]
+  exact ⟨_, hdecode⟩
 
 theorem fixedComboRank_singleton (index : Nat) :
     fixedComboRank [index] = index := by
