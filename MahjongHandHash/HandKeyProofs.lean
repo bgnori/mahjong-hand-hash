@@ -865,6 +865,347 @@ theorem countDigitsExactly_cons_decomposition
   have hentry' := of_decide_eq_true hentry
   simpa [countDigitsExactly] using hentry'
 
+theorem chooseVectorDigitBlock_success
+    (blocks : List Nat) (rank : Nat) (hrank : rank < blocks.sum) :
+    ∃ digit residual,
+      chooseVectorDigitBlock blocks rank = (digit, residual) ∧
+      digit < blocks.length ∧ residual < blocks.getD digit 0 ∧
+      rank = (blocks.take digit).sum + residual := by
+  induction blocks generalizing rank with
+  | nil => simp at hrank
+  | cons block rest ih =>
+      have hsum : (block :: rest).sum = block + rest.sum := by simp
+      by_cases hbefore : rank < block
+      · refine ⟨0, rank, ?_, by simp, ?_, ?_⟩
+        · simp [chooseVectorDigitBlock, hbefore]
+        · simpa using hbefore
+        · simp
+      · have htail : rank - block < rest.sum := by omega
+        obtain ⟨digit, residual, hchoose, hdigit, hresidual, hrankDecomp⟩ :=
+          ih (rank - block) htail
+        refine ⟨digit + 1, residual, ?_, ?_, ?_, ?_⟩
+        · simp [chooseVectorDigitBlock, hbefore, hchoose]
+        · simpa using Nat.succ_lt_succ hdigit
+        · simpa using hresidual
+        · have htake : (block :: rest).take (digit + 1) =
+            block :: rest.take digit := by simp
+          rw [htake, List.sum_cons]
+          omega
+
+theorem vectorDigitBlocks_sum
+    (count total : Nat) (hcount : count < 34) (htotal : total < 15) :
+    (vectorDigitBlocks count total).sum =
+      countDigitsExactly (List.replicate (count + 1) (.honor 0)) total := by
+  unfold vectorDigitBlocks
+  rw [List.sum_eq_foldl, List.foldl_map]
+  have hdecomposition := countDigitsExactly_cons_decomposition
+    (List.replicate count (.honor 0)) total (by simpa using hcount) htotal
+  simpa [List.replicate_succ] using hdecomposition.symm
+
+theorem vectorDigitBlocks_rank_select
+    (count total rank : Nat) (hcount : count < 34) (htotal : total < 15)
+    (hrank :
+      rank < countDigitsExactly (List.replicate (count + 1) (.honor 0)) total) :
+    ∃ digit residual,
+      chooseVectorDigitBlock (vectorDigitBlocks count total) rank =
+        (digit, residual) ∧ digit < 5 ∧
+      residual < (vectorDigitBlocks count total).getD digit 0 := by
+  have hsum := vectorDigitBlocks_sum count total hcount htotal
+  obtain ⟨digit, residual, hchoose, hdigit, hresidual, _⟩ :=
+    chooseVectorDigitBlock_success (vectorDigitBlocks count total) rank
+      (by rw [hsum]; exact hrank)
+  refine ⟨digit, residual, hchoose, ?_, hresidual⟩
+  simpa [vectorDigitBlocks] using hdigit
+
+theorem vectorDigitBlocks_getD
+    (count total digit : Nat) (hdigit : digit < 5) :
+    (vectorDigitBlocks count total).getD digit 0 =
+      if digit ≤ total then
+        countDigitsExactly (List.replicate count (.honor 0)) (total - digit)
+      else 0 := by
+  simp [vectorDigitBlocks, hdigit]
+
+theorem vectorDigitBlocks_rank_select_exact
+    (count total rank : Nat) (hcount : count < 34) (htotal : total < 15)
+    (hrank :
+      rank < countDigitsExactly (List.replicate (count + 1) (.honor 0)) total) :
+    ∃ digit residual,
+      chooseVectorDigitBlock (vectorDigitBlocks count total) rank =
+        (digit, residual) ∧ digit < 5 ∧ digit ≤ total ∧
+      residual < countDigitsExactly (List.replicate count (.honor 0))
+        (total - digit) ∧
+      rank = (List.take digit (vectorDigitBlocks count total)).sum + residual := by
+  have hsum := vectorDigitBlocks_sum count total hcount htotal
+  obtain ⟨digit, residual, hchoose, hdigit, hresidual, hrankDecomp⟩ :=
+    chooseVectorDigitBlock_success (vectorDigitBlocks count total) rank
+      (by rw [hsum]; exact hrank)
+  have hlength : (vectorDigitBlocks count total).length = 5 := by
+    simp [vectorDigitBlocks]
+  have hdigitFive : digit < 5 := by rw [← hlength]; exact hdigit
+  have hblock := vectorDigitBlocks_getD count total digit hdigitFive
+  have hdigitLe : digit ≤ total := by
+    by_contra hnot
+    simp [hnot] at hblock
+    simp [hblock] at hresidual
+  refine ⟨digit, residual, hchoose, ?_, hdigitLe, ?_, ?_⟩
+  · exact hdigitFive
+  ·
+    rw [hblock] at hresidual
+    simpa [hdigitLe] using hresidual
+  · exact hrankDecomp
+
+theorem vectorRankDigits_prefix_sum
+    (count total digit : Nat) (hdigit : digit ≤ 5) :
+    (List.range digit).foldl
+        (fun sum earlier => sum + if earlier ≤ total then
+          countDigitsExactly (List.replicate count (.honor 0))
+            (total - earlier) else 0)
+        0 =
+      (List.take digit (vectorDigitBlocks count total)).sum := by
+  induction digit with
+  | zero => simp
+  | succ digit ih =>
+      have hdigitlt : digit < 5 := by omega
+      rw [List.range_succ, List.foldl_append]
+      simp only [List.foldl_cons, List.foldl_nil]
+      rw [List.take_add_one]
+      simp only [List.sum_append]
+      rw [ih (by omega)]
+      simp [vectorDigitBlocks, hdigitlt]
+
+theorem chooseVectorDigitBlock_at_rank
+    (blocks : List Nat) (digit residual rank : Nat)
+    (hdigit : digit < blocks.length)
+    (hresidual : residual < blocks.getD digit 0)
+    (hrank : rank = (List.take digit blocks).sum + residual) :
+    chooseVectorDigitBlock blocks rank = (digit, residual) := by
+  induction blocks generalizing digit residual rank with
+  | nil => simp at hdigit
+  | cons block rest ih =>
+      cases digit with
+      | zero =>
+          have hresidual' : residual < block := by simpa using hresidual
+          simp [chooseVectorDigitBlock, hresidual', hrank]
+      | succ digit =>
+          have hdigit' : digit < rest.length := by simpa using hdigit
+          have hresidual' : residual < rest.getD digit 0 := by
+            simpa using hresidual
+          have htake : (List.take (digit + 1) (block :: rest)).sum =
+              block + (List.take digit rest).sum := by simp
+          have hrec : rank - block = (List.take digit rest).sum + residual := by
+            omega
+          simp only [chooseVectorDigitBlock]
+          have hnot : ¬rank < block := by omega
+          simp only [ite_eq_right (by omega : ¬rank < block)]
+          rw [ih digit residual (rank - block) hdigit' hresidual' hrec]
+
+theorem list_sum_take_add_getD_le
+    (values : List Nat) (index : Nat) (hindex : index < values.length) :
+    (List.take index values).sum + values.getD index 0 ≤ values.sum := by
+  induction values generalizing index with
+  | nil => simp at hindex
+  | cons head tail ih =>
+      cases index with
+      | zero => simp
+      | succ index =>
+          have hindex' : index < tail.length := by simpa using hindex
+          have htail := ih index hindex'
+          have htake :
+              List.take (index + 1) (head :: tail) =
+                head :: List.take index tail := by simp
+          rw [htake]
+          simp only [List.sum_cons, List.getD_cons_succ]
+          omega
+
+theorem vectorDigitsUnrankCount_roundtrip
+    (count : Nat) (digits : List Nat) (total : Nat)
+    (hcount : count < 34) (htotal : total < 15)
+    (hlen : digits.length = count) (hsum : digits.sum = total)
+    (hdigits : ∀ digit ∈ digits, digit < 5) :
+    vectorRankDigits digits total <
+        countDigitsExactly (List.replicate count (.honor 0)) total ∧
+      vectorDigitsUnrankCount count total (vectorRankDigits digits total) =
+        (digits, 0) := by
+  induction count generalizing digits total with
+  | zero =>
+      have hdigitsNil : digits = [] := by
+        cases digits <;> simp_all
+      subst digits
+      have htotalZero : total = 0 := by simpa using hsum.symm
+      subst total
+      simp [vectorRankDigits, vectorDigitsUnrankCount, countDigitsExactly]
+  | succ count ih =>
+      cases digits with
+      | nil => simp at hlen
+      | cons digit tail =>
+          have hlenTail : tail.length = count := by simpa using hlen
+          have hsum' : digit + tail.sum = total := by simpa using hsum
+          have hdigit : digit < 5 := hdigits digit (by simp)
+          have htailDigits : ∀ value ∈ tail, value < 5 := by
+            intro value hmem
+            exact hdigits value (by simp [hmem])
+          have htail := ih tail (total - digit) (by omega) (by omega)
+            hlenTail (by omega) htailDigits
+          have hprefix := vectorRankDigits_prefix_sum count total digit (by omega)
+          have hblock := vectorDigitBlocks_getD count total digit (by omega)
+          have hrankFormula :
+              vectorRankDigits (digit :: tail) total =
+                (List.take digit (vectorDigitBlocks count total)).sum +
+                  vectorRankDigits tail (total - digit) := by
+            simp only [vectorRankDigits]
+            rw [hlenTail]
+            rw [hprefix]
+          have hblocksBound :=
+            list_sum_take_add_getD_le (vectorDigitBlocks count total) digit
+              (by simp [vectorDigitBlocks, hdigit])
+          have hdigitLe : digit ≤ total := by omega
+          have hblockEq :
+              (vectorDigitBlocks count total).getD digit 0 =
+                countDigitsExactly (List.replicate count (.honor 0))
+                  (total - digit) := by
+            simpa [hdigitLe] using hblock
+          have hrankBound :
+              vectorRankDigits (digit :: tail) total <
+                countDigitsExactly (List.replicate (count + 1) (.honor 0))
+                  total := by
+            rw [hblockEq] at hblocksBound
+            have hprefixStrict :
+                (List.take digit (vectorDigitBlocks count total)).sum +
+                  vectorRankDigits tail (total - digit) <
+                    (vectorDigitBlocks count total).sum :=
+              Nat.lt_of_lt_of_le
+                (Nat.add_lt_add_left htail.1
+                  (List.take digit (vectorDigitBlocks count total)).sum)
+                hblocksBound
+            rw [← vectorDigitBlocks_sum count total (by omega) (by omega)]
+            rw [hrankFormula]
+            exact hprefixStrict
+          have hresidualBound :
+              vectorRankDigits tail (total - digit) <
+                (vectorDigitBlocks count total).getD digit 0 := by
+            rw [hblockEq]
+            exact htail.1
+          have hchoose := chooseVectorDigitBlock_at_rank
+            (vectorDigitBlocks count total) digit
+            (vectorRankDigits tail (total - digit))
+            (vectorRankDigits (digit :: tail) total)
+            (by simp [vectorDigitBlocks, hdigit])
+            hresidualBound
+            hrankFormula
+          have htailRoundtrip :
+              vectorDigitsUnrankCount count (total - digit)
+                  (vectorRankDigits tail (total - digit)) = (tail, 0) :=
+            htail.2
+          have hwholeRoundtrip :
+              vectorDigitsUnrankCount (count + 1) total
+                  (vectorRankDigits (digit :: tail) total) =
+                (digit :: tail, 0) := by
+            have hdigitnot : ¬5 ≤ digit := by omega
+            simp [vectorDigitsUnrankCount, hchoose, hdigitnot, htailRoundtrip]
+          exact ⟨hrankBound, hwholeRoundtrip⟩
+
+theorem vectorDigitsUnrankCount_first_digit
+    (count total rank : Nat) (hcount : count < 34) (htotal : total < 15)
+    (hrank :
+      rank < countDigitsExactly (List.replicate (count + 1) (.honor 0)) total) :
+    ∃ digit residual,
+      (vectorDigitsUnrankCount (count + 1) total rank).1.head? = some digit ∧
+      digit ≤ total ∧
+      residual < countDigitsExactly (List.replicate count (.honor 0))
+        (total - digit) := by
+  obtain ⟨digit, residual, hchoose, hdigit, hdigitLe, hresidual, _⟩ :=
+    vectorDigitBlocks_rank_select_exact count total rank hcount htotal hrank
+  refine ⟨digit, residual, ?_, hdigitLe, hresidual⟩
+  simp [vectorDigitsUnrankCount, hchoose, hdigit]
+
+theorem vectorDigitsUnrankCount_valid
+    (count total rank : Nat) (hcount : count < 34) (htotal : total < 15)
+    (hrank :
+      rank < countDigitsExactly (List.replicate count (.honor 0)) total) :
+    (vectorDigitsUnrankCount count total rank).1.length = count ∧
+    (vectorDigitsUnrankCount count total rank).1.sum = total ∧
+    (∀ digit ∈ (vectorDigitsUnrankCount count total rank).1, digit < 5) ∧
+    (vectorDigitsUnrankCount count total rank).2 = 0 := by
+  induction count generalizing total rank with
+  | zero =>
+      by_cases hzero : total = 0
+      · subst total
+        have hrankZero : rank = 0 := by
+          simpa [countDigitsExactly] using hrank
+        subst rank
+        simp [vectorDigitsUnrankCount]
+      · simp [countDigitsExactly, hzero] at hrank
+  | succ count ih =>
+      obtain ⟨digit, residual, hchoose, hdigit, hdigitLe, hresidual, _⟩ :=
+        vectorDigitBlocks_rank_select_exact count total rank (by omega)
+          htotal hrank
+      have htail := ih (total - digit) residual (by omega) (by omega)
+        hresidual
+      have hdigitnot : ¬5 ≤ digit := by omega
+      have hdecomposition :
+          vectorDigitsUnrankCount (count + 1) total rank =
+            (digit :: (vectorDigitsUnrankCount count (total - digit) residual).1,
+              (vectorDigitsUnrankCount count (total - digit) residual).2) := by
+        simp [vectorDigitsUnrankCount, hchoose, hdigitnot]
+      rcases htail with ⟨hlength, hsum, hdigits, hfinal⟩
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · rw [hdecomposition]
+        simp [hlength]
+      · rw [hdecomposition]
+        simp [hsum]
+        omega
+      · rw [hdecomposition]
+        simp only [List.mem_cons]
+        intro value hmem
+        rcases hmem with heq | hmem
+        · subst value
+          exact hdigit
+        · exact hdigits value hmem
+      · rw [hdecomposition]
+        exact hfinal
+
+theorem vectorDigitsUnrankCount_rank
+    (count total rank : Nat) (hcount : count < 34) (htotal : total < 15)
+    (hrank :
+      rank < countDigitsExactly (List.replicate count (.honor 0)) total) :
+    rank = vectorRankDigits
+      (vectorDigitsUnrankCount count total rank).1 total := by
+  induction count generalizing total rank with
+  | zero =>
+      by_cases hzero : total = 0
+      · subst total
+        have hrankZero : rank = 0 := by
+          simpa [countDigitsExactly] using hrank
+        subst rank
+        rfl
+      · have : rank < 0 := by
+          simp [countDigitsExactly, hzero] at hrank
+        omega
+  | succ count ih =>
+      obtain ⟨digit, residual, hchoose, hdigit, hdigitLe,
+        hresidual, hrankDecomp⟩ :=
+        vectorDigitBlocks_rank_select_exact count total rank (by omega)
+          htotal hrank
+      have htail := ih (total - digit) residual (by omega) (by omega)
+        hresidual
+      have htailValid := vectorDigitsUnrankCount_valid count (total - digit)
+        residual (by omega) (by omega) hresidual
+      have htailLength :
+          (vectorDigitsUnrankCount count (total - digit) residual).1.length =
+            count := htailValid.1
+      have hdigitnot : ¬5 ≤ digit := by omega
+      have hdecomposition :
+          vectorDigitsUnrankCount (count + 1) total rank =
+            (digit :: (vectorDigitsUnrankCount count (total - digit) residual).1,
+              (vectorDigitsUnrankCount count (total - digit) residual).2) := by
+        simp [vectorDigitsUnrankCount, hchoose, hdigitnot]
+      have hprefix := vectorRankDigits_prefix_sum count total digit (by omega)
+      rw [hdecomposition]
+      simp only [vectorRankDigits]
+      rw [htailLength]
+      rw [hprefix, ← htail]
+      exact hrankDecomp
+
 theorem fixedWays_matches_boundedCombinationDP :
     (List.range 404).all (fun first =>
       (List.range 5).all (fun remaining =>

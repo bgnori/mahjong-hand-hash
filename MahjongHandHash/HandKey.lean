@@ -61,42 +61,49 @@ def countDigitsExactly (tiles : List Tile) (remaining : Nat) : Nat :=
         0
     signedCount.natAbs
 
+def vectorRankDigits (digits : List Nat) (total : Nat) : Nat :=
+  match digits with
+  | [] => 0
+  | digit :: rest =>
+      (List.range digit).foldl
+        (fun rank earlier =>
+          rank + if earlier ≤ total
+            then countDigitsExactly (List.replicate rest.length (.honor 0))
+              (total - earlier)
+            else 0)
+        0
+        + vectorRankDigits rest (total - digit)
+
 def vectorRank (counts : TileCounts) (total : Nat) : Nat :=
-  let rec go (tiles : List Tile) (remaining : Nat) : Nat :=
-    match tiles with
-    | [] => 0
-    | tile :: rest =>
-        let digit := counts tile
-        (List.range digit).foldl
-          (fun total earlier =>
-            total + if earlier ≤ remaining
-              then countDigitsExactly rest (remaining - earlier)
-              else 0)
-          0
-          + go rest (remaining - digit)
-  go Tile.all total
+  vectorRankDigits (Tile.all.map counts) total
+
+def vectorDigitBlocks (count remaining : Nat) : List Nat :=
+  (List.range 5).map fun digit =>
+    if digit ≤ remaining then
+      countDigitsExactly (List.replicate count (.honor 0)) (remaining - digit)
+    else 0
+
+def chooseVectorDigitBlock : List Nat → Nat → Nat × Nat
+  | [], rank => (0, rank)
+  | block :: rest, rank =>
+      if rank < block then (0, rank)
+      else
+        let (digit, residual) := chooseVectorDigitBlock rest (rank - block)
+        (digit + 1, residual)
+
+def vectorDigitsUnrankCount (count remaining rank : Nat) : List Nat × Nat :=
+  match count with
+  | 0 => ([], rank)
+  | count + 1 =>
+      let (selected, restRank) :=
+        chooseVectorDigitBlock (vectorDigitBlocks count remaining) rank
+      let digit := if selected ≥ 5 then 0 else selected
+      let (suffix, finalRank) :=
+        vectorDigitsUnrankCount count (remaining - digit) restRank
+      (digit :: suffix, finalRank)
 
 def vectorDigitsUnrank (remaining rank : Nat) : List Nat :=
-  let rec go (tiles : List Tile) (remaining rank : Nat) : (List Nat × Nat) :=
-    match tiles with
-    | [] => ([], rank)
-    | _ :: rest =>
-        let rec choose (digit rank : Nat) : Nat × Nat :=
-          if digit ≥ 5 then (0, rank)
-          else
-            let block :=
-              if digit ≤ remaining
-                then countDigitsExactly rest (remaining - digit)
-                else 0
-            if rank < block then (digit, rank)
-            else choose (digit + 1) (rank - block)
-        termination_by 5 - digit
-        decreasing_by omega
-        let (digit, restRank) := choose 0 rank
-        let (suffix, finalRank) :=
-          go rest (remaining - digit) restRank
-        (digit :: suffix, finalRank)
-  (go Tile.all remaining rank).1
+  (vectorDigitsUnrankCount Tile.all.length remaining rank).1
 
 def countsFromDigits (digits : List Nat) : TileCounts :=
   TileCounts.ofList
