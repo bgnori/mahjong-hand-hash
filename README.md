@@ -21,6 +21,10 @@ numbering has not yet been released as a stable storage version. Do not use
 it for persistent DB ingestion until those requirements are verified and the
 version is fixed.
 
+The required theorem and release checklist is documented in
+[HandSnapshotKey37 proof obligations](docs/hand-snapshot-key37-proof-obligations.md)
+(Japanese).
+
 ## Numbering (experimental)
 
 The 34-kind part ranks standing counts lexicographically in `Tile.all` order
