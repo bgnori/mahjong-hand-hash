@@ -2275,6 +2275,222 @@ theorem sortFixedMelds_perm (melds : List FixedMeld) :
   unfold sortFixedMelds
   simpa using hfold melds []
 
+private def fixedMeldSortKey (meld : FixedMeld) : Nat × Nat :=
+  (meld.index, meld.redMask)
+
+private def fixedMeldSortKeyLE (left right : Nat × Nat) : Prop :=
+  left.1 < right.1 ∨ (left.1 = right.1 ∧ left.2 ≤ right.2)
+
+private theorem fixedMeldSortKeyLE_trans {first second third : Nat × Nat}
+    (hfirst : fixedMeldSortKeyLE first second)
+    (hsecond : fixedMeldSortKeyLE second third) :
+    fixedMeldSortKeyLE first third := by
+  simp only [fixedMeldSortKeyLE] at *
+  omega
+
+private theorem sortFixedMelds_keys_pairwise (melds : List FixedMeld) :
+    List.Pairwise fixedMeldSortKeyLE
+      ((sortFixedMelds melds).map fixedMeldSortKey) := by
+  have hinsert :
+      ∀ meld sorted,
+        List.Pairwise (fun left right =>
+          fixedMeldSortKeyLE (fixedMeldSortKey left) (fixedMeldSortKey right)) sorted →
+        List.Pairwise (fun left right =>
+          fixedMeldSortKeyLE (fixedMeldSortKey left) (fixedMeldSortKey right))
+          (insertFixedMeld meld sorted) := by
+    intro meld sorted hsorted
+    induction sorted with
+    | nil => simp [insertFixedMeld]
+    | cons first rest ih =>
+        rcases List.pairwise_cons.mp hsorted with ⟨hfirstRest, hrest⟩
+        by_cases hbefore :
+            (decide (meld.index < first.index) ||
+              (meld.index == first.index &&
+                decide (meld.redMask ≤ first.redMask))) = true
+        · have hle : fixedMeldSortKeyLE (fixedMeldSortKey meld)
+              (fixedMeldSortKey first) := by
+            simpa [fixedMeldSortKeyLE, fixedMeldSortKey,
+              Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] using hbefore
+          simp only [insertFixedMeld, ite_eq_left hbefore]
+          apply List.pairwise_cons.mpr
+          refine ⟨?_, hsorted⟩
+          intro item hitem
+          rcases List.mem_cons.mp hitem with rfl | hitem
+          · exact hle
+          · exact fixedMeldSortKeyLE_trans hle (hfirstRest item hitem)
+        · have hle : fixedMeldSortKeyLE (fixedMeldSortKey first)
+              (fixedMeldSortKey meld) := by
+            simp only [fixedMeldSortKeyLE, fixedMeldSortKey,
+              Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, not_or,
+              not_and, decide_eq_true_eq] at hbefore ⊢
+            omega
+          simp only [insertFixedMeld, ite_eq_right hbefore]
+          apply List.pairwise_cons.mpr
+          refine ⟨?_, ih hrest⟩
+          intro item hitem
+          have hmem : item ∈ meld :: rest :=
+            (insertFixedMeld_perm meld rest).mem_iff.mp hitem
+          rcases List.mem_cons.mp hmem with rfl | hmem
+          · exact hle
+          · exact hfirstRest item hmem
+  have hsort :
+      ∀ (pending sorted : List FixedMeld),
+        List.Pairwise (fun left right =>
+          fixedMeldSortKeyLE (fixedMeldSortKey left) (fixedMeldSortKey right)) sorted →
+        List.Pairwise (fun left right =>
+          fixedMeldSortKeyLE (fixedMeldSortKey left) (fixedMeldSortKey right))
+          (pending.foldl (fun result meld => insertFixedMeld meld result) sorted) := by
+    intro pending
+    induction pending with
+    | nil => intro sorted hsorted; exact hsorted
+    | cons meld rest ih =>
+        intro sorted hsorted
+        simp only [List.foldl_cons]
+        exact ih (insertFixedMeld meld sorted) (hinsert meld sorted hsorted)
+  rw [List.pairwise_map]
+  exact hsort melds [] (by simp)
+
+private theorem sortFixedMelds_keys_eq_of_perm
+    (left right : List FixedMeld) (hperm : left.Perm right) :
+    (sortFixedMelds left).map fixedMeldSortKey =
+      (sortFixedMelds right).map fixedMeldSortKey := by
+  apply List.Perm.eq_of_pairwise (le := fixedMeldSortKeyLE)
+  · intro a b _ _ hab hba
+    simp only [fixedMeldSortKeyLE] at hab hba
+    apply Prod.ext <;> omega
+  · exact sortFixedMelds_keys_pairwise left
+  · exact sortFixedMelds_keys_pairwise right
+  · exact ((sortFixedMelds_perm left).trans
+      (hperm.trans (sortFixedMelds_perm right).symm)).map fixedMeldSortKey
+
+private def redMaskHas (mask : Nat) : Suit → Bool
+  | .man => mask % 2 == 1
+  | .pin => mask / 2 % 2 == 1
+  | .sou => mask / 4 % 2 == 1
+
+private theorem fixedMeld_redMaskHas (meld : FixedMeld) (suit : Suit) :
+    redMaskHas meld.redMask suit = decide (meld.tiles.count (.akaFive suit) > 0) := by
+  cases suit <;>
+    by_cases hman : meld.tiles.count (.akaFive .man) > 0 <;>
+    by_cases hpin : meld.tiles.count (.akaFive .pin) > 0 <;>
+    by_cases hsou : meld.tiles.count (.akaFive .sou) > 0 <;>
+    simp [redMaskHas, FixedMeld.redMask, hman, hpin, hsou]
+
+theorem redLocation_sorted_perm
+    (left right : HandSnapshot) (suit : Suit)
+    (hstanding : left.standing = right.standing)
+    (hperm : left.fixedMelds.Perm right.fixedMelds) :
+    redLocation left (sortFixedMelds left.fixedMelds) suit =
+      redLocation right (sortFixedMelds right.fixedMelds) suit := by
+  have hkeys := sortFixedMelds_keys_eq_of_perm left.fixedMelds right.fixedMelds hperm
+  have hpredicate :
+      (fun meld : FixedMeld => decide (meld.tiles.count (.akaFive suit) > 0)) =
+        (fun meld => redMaskHas meld.redMask suit) := by
+    funext meld
+    exact (fixedMeld_redMaskHas meld suit).symm
+  have hfind :
+      (sortFixedMelds left.fixedMelds).findIdx?
+          (fun meld => meld.tiles.count (.akaFive suit) > 0) =
+        (sortFixedMelds right.fixedMelds).findIdx?
+          (fun meld => meld.tiles.count (.akaFive suit) > 0) := by
+    rw [hpredicate]
+    change (sortFixedMelds left.fixedMelds).findIdx?
+        ((fun key : Nat × Nat => redMaskHas key.2 suit) ∘ fixedMeldSortKey) =
+      (sortFixedMelds right.fixedMelds).findIdx?
+        ((fun key : Nat × Nat => redMaskHas key.2 suit) ∘ fixedMeldSortKey)
+    rw [← List.findIdx?_map, ← List.findIdx?_map, hkeys]
+  simp [redLocation, hstanding, hfind]
+
+theorem rankValidHandSnapshot_perm
+    (left right : HandSnapshot) (hequivalent : left.Equivalent right) :
+    rankValidHandSnapshot left = rankValidHandSnapshot right := by
+  obtain ⟨hstanding, hperm⟩ := hequivalent
+  have hcount : left.fixedMeldCount = right.fixedMeldCount :=
+    List.Perm.length_eq hperm
+  have hnormalized : left.normalizedStanding = right.normalizedStanding := by
+    exact congrArg Tile37Counts.normalized hstanding
+  have hkeys := sortFixedMelds_keys_eq_of_perm left.fixedMelds right.fixedMelds hperm
+  have hindices :
+      (sortFixedMelds left.fixedMelds).map FixedMeld.index =
+        (sortFixedMelds right.fixedMelds).map FixedMeld.index := by
+    have h := congrArg (List.map Prod.fst) hkeys
+    simpa [List.map_map, fixedMeldSortKey, Function.comp_def] using h
+  have hman := redLocation_sorted_perm left right .man hstanding hperm
+  have hpin := redLocation_sorted_perm left right .pin hstanding hperm
+  have hsou := redLocation_sorted_perm left right .sou hstanding hperm
+  simp only [rankValidHandSnapshot, hcount, hstanding, hnormalized, hindices,
+    hman, hpin, hsou]
+
+theorem meldedHandEncodeNat_perm
+    (left right : HandSnapshot) (hequivalent : left.Equivalent right) :
+    meldedHandEncodeNat left = meldedHandEncodeNat right := by
+  unfold meldedHandEncodeNat
+  rw [HandSnapshot.validForKey37_perm left right hequivalent,
+    rankValidHandSnapshot_perm left right hequivalent]
+
+theorem HandSnapshotKey37.encode_perm
+    (left right : HandSnapshot) (hequivalent : left.Equivalent right) :
+    HandSnapshotKey37.encode left = HandSnapshotKey37.encode right := by
+  have hsame (candidate : HandSnapshot) : candidate.same left = candidate.same right := by
+    apply Bool.eq_iff_iff.mpr
+    rw [HandSnapshot.same_iff_equivalent, HandSnapshot.same_iff_equivalent]
+    constructor
+    · intro h
+      exact h.trans hequivalent
+    · intro h
+      exact h.trans hequivalent.symm
+  have hranked (rank : Nat) :
+      encodeRankedHandSnapshot left rank = encodeRankedHandSnapshot right rank := by
+    unfold encodeRankedHandSnapshot
+    split
+    · rfl
+    · cases hdecode : HandSnapshotKey37.decode ⟨Int.ofNat rank⟩ with
+      | error error => rfl
+      | ok decoded => simp only [hsame decoded]
+  change (meldedHandEncodeNat left).bind (encodeRankedHandSnapshot left) =
+    (meldedHandEncodeNat right).bind (encodeRankedHandSnapshot right)
+  rw [meldedHandEncodeNat_perm left right hequivalent, funext hranked]
+
+private theorem normalize_ordinary_multiset (tiles : Multiset Tile37)
+    (hnored : ∀ suit, Tile37.akaFive suit ∉ tiles) :
+    (tiles.map Tile37.normalized).map Tile37.normal = tiles := by
+  induction tiles using Multiset.induction_on with
+  | empty => simp
+  | @cons tile rest ih =>
+      have hrest : ∀ suit, Tile37.akaFive suit ∉ rest := by
+        intro suit hmem
+        exact hnored suit (Multiset.mem_cons_of_mem hmem)
+      cases tile with
+      | normal tile =>
+          simp [Tile37.normalized, ih hrest]
+      | akaFive suit =>
+          exact (hnored suit (by simp)).elim
+
+theorem FixedMeld.ofShape_eq_of_no_red
+    (meld : FixedMeld) (hcomposition : meld.hasValidComposition = true)
+    (hnored : ∀ suit, Tile37.akaFive suit ∉ meld.tiles) :
+    FixedMeld.ofShape meld.shape = meld := by
+  have htiles : meld.tiles.map Tile37.normalized = meld.shape.occupiedTiles := by
+    exact of_decide_eq_true hcomposition
+  cases meld with
+  | mk shape tiles =>
+      simp only [FixedMeld.ofShape]
+      congr 1
+      rw [← htiles]
+      exact normalize_ordinary_multiset tiles hnored
+
+theorem Tile37Counts.fromNormalized_eq_of_no_red
+    (counts : Tile37Counts) (hnored : ∀ suit, counts (.akaFive suit) = 0) :
+    Tile37Counts.fromNormalized counts.normalized = counts := by
+  funext identity
+  cases identity with
+  | akaFive suit => simp [Tile37Counts.fromNormalized, hnored]
+  | normal tile =>
+      cases tile with
+      | honor rank => simp [Tile37Counts.fromNormalized, Tile37Counts.normalized]
+      | suited suit rank =>
+          simp [Tile37Counts.fromNormalized, Tile37Counts.normalized, hnored suit]
+
 theorem fixedComboRank_sorted_fixedMelds_bound
     (melds : List FixedMeld) (hcount : melds.length ≤ 4) :
     fixedComboRank ((sortFixedMelds melds).map FixedMeld.index) <
@@ -2548,6 +2764,201 @@ theorem meldedHandDecodeBase_ranked_valid
     (meldKeyOffset input.fixedMeldCount base14 + fixedRank * handCount + handRank)) = _
   rw [Nat.add_assoc, hdecode]
   exact hsegment
+
+theorem meldedHandDecodeBase_success_lt_max
+    (base : Nat) (output : HandSnapshot)
+    (hdecode : meldedHandDecodeBase (Int.ofNat base) = .ok output) :
+    base < meldKeyMax := by
+  by_contra hbound
+  have htooLarge : meldKeyMax ≤ base := Nat.le_of_not_gt hbound
+  simp [meldedHandDecodeBase, htooLarge] at hdecode
+
+theorem meldedHandDecodeBeforeValidation_parts
+    (base man pin sou : Nat) (ordinary afterMan afterPin output : HandSnapshot)
+    (hbase : base < meldKeyMax)
+    (hman : man < 6) (hpin : pin < 6) (hsou : sou < 6)
+    (hdecode : meldedHandDecodeBase (Int.ofNat base) = .ok ordinary)
+    (happlyMan : applyRedLocation ordinary .man man = .ok afterMan)
+    (happlyPin : applyRedLocation afterMan .pin pin = .ok afterPin)
+    (happlySou : applyRedLocation afterPin .sou sou = .ok output) :
+    meldedHandDecodeBeforeValidation (Int.ofNat (base * 216 + (man + 6 * pin + 36 * sou))) =
+      .ok output := by
+  let red := man + 6 * pin + 36 * sou
+  have hred : red < 216 := by dsimp [red]; omega
+  have hlimit : base * 216 + red < meldKeyMax * 216 := by omega
+  have hdiv : (base * 216 + red) / 216 = base := by omega
+  have hmod : (base * 216 + red) % 216 = red := by omega
+  have hmanDigit : red % 6 = man := by dsimp [red]; omega
+  have hpinDigit : red / 6 % 6 = pin := by dsimp [red]; omega
+  have hsouDigit : red / 36 = sou := by dsimp [red]; omega
+  change meldedHandDecodeBeforeValidation (Int.ofNat (base * 216 + red)) = _
+  have hguard : ¬(Int.ofNat (base * 216 + red) < 0 ∨
+      (Int.ofNat (base * 216 + red)).toNat ≥ meldKeyMax * 216) := by
+    simp only [Int.ofNat_eq_natCast, Int.toNat_natCast]
+    exact not_or.mpr ⟨not_lt_of_ge (Int.natCast_nonneg _), Nat.not_le_of_gt hlimit⟩
+  unfold meldedHandDecodeBeforeValidation
+  rw [ite_eq_right hguard]
+  simp only [Int.ofNat_eq_natCast, Int.toNat_natCast, hdiv, hmod,
+    hmanDigit, hpinDigit, hsouDigit]
+  change (meldedHandDecodeBase (Int.ofNat base)).bind (fun first =>
+    (applyRedLocation first .man man).bind (fun second =>
+      (applyRedLocation second .pin pin).bind (fun third =>
+        applyRedLocation third .sou sou))) = .ok output
+  simp only [hdecode, Except.bind, happlyMan, happlyPin, happlySou]
+
+theorem HandSnapshotKey37.encode_of_unchecked_roundtrip
+    (input decoded : HandSnapshot) (rank : Nat)
+    (hraw : meldedHandEncodeNat input = .ok rank)
+    (hdecode : meldedHandDecodeBeforeValidation (Int.ofNat rank) = .ok decoded)
+    (hequivalent : decoded.Equivalent input) :
+    HandSnapshotKey37.encode input = .ok ⟨Int.ofNat rank⟩ := by
+  have hvalid := meldedHandEncodeNat_success_valid input rank hraw
+  have hreencode : meldedHandEncodeNat decoded = .ok rank := by
+    rw [meldedHandEncodeNat_perm decoded input hequivalent]
+    exact hraw
+  have hdecodedValid : decoded.validForKey37 = .ok () := by
+    rw [HandSnapshot.validForKey37_perm decoded input hequivalent]
+    exact hvalid
+  have hunchecked :
+      meldedHandDecodeUnchecked (Int.ofNat rank) = .ok decoded := by
+    change (meldedHandDecodeBeforeValidation (Int.ofNat rank)).bind
+      validateDecodedHandSnapshot = .ok decoded
+    rw [hdecode]
+    change validateDecodedHandSnapshot decoded = .ok decoded
+    simp [validateDecodedHandSnapshot, hdecodedValid]
+  have hrange := meldedHandDecodeUnchecked_success_range _ decoded hunchecked
+  have hlimit : rank ≤ fixedKeyLimit.toNat := by
+    have hlt : rank < HandSnapshotKey37.keyMax := by
+      simpa using hrange.2
+    exact Nat.le_trans (Nat.le_of_lt hlt) HandSnapshotKey37.keyMax_le_fixedKeyLimit
+  have hlimitInt : Int.ofNat rank ≤ fixedKeyLimit := by
+    have hcast : Int.ofNat rank ≤ Int.ofNat fixedKeyLimit.toNat :=
+      Int.ofNat_le.mpr hlimit
+    have hnonnegative : 0 ≤ fixedKeyLimit := by decide
+    simpa [Int.toNat_of_nonneg hnonnegative] using hcast
+  have hcheck :
+      reencodeDecodedHandSnapshot ⟨Int.ofNat rank⟩ decoded = .ok decoded := by
+    simp [reencodeDecodedHandSnapshot, hreencode]
+    rfl
+  have hchecked :
+      decodeHandSnapshotChecked ⟨Int.ofNat rank⟩ = .ok decoded := by
+    change (meldedHandDecodeUnchecked (Int.ofNat rank)).bind
+      (reencodeDecodedHandSnapshot ⟨Int.ofNat rank⟩) = .ok decoded
+    rw [hunchecked]
+    exact hcheck
+  have hpublicDecode :
+      HandSnapshotKey37.decode ⟨Int.ofNat rank⟩ = .ok decoded := by
+    have hguard : ¬(Int.ofNat rank < 0 ∨ Int.ofNat rank > fixedKeyLimit) :=
+      not_or.mpr ⟨not_lt_of_ge (Int.natCast_nonneg _), not_lt_of_ge hlimitInt⟩
+    simp only [HandSnapshotKey37.decode, hguard, ↓reduceIte]
+    exact hchecked
+  have hsame : HandSnapshot.same decoded input = true :=
+    (HandSnapshot.same_iff_equivalent decoded input).mpr hequivalent
+  change (meldedHandEncodeNat input).bind
+    (encodeRankedHandSnapshot input) = _
+  rw [hraw]
+  change encodeRankedHandSnapshot input rank = _
+  unfold encodeRankedHandSnapshot
+  rw [ite_eq_right (Nat.not_lt_of_ge hlimit), hpublicDecode]
+  simp only [hsame, ↓reduceIte]
+  rfl
+
+theorem HandSnapshotKey37.encode_of_red_restoration
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ())
+    (hrestore :
+      let sorted := sortFixedMelds input.fixedMelds
+      let ordinary : HandSnapshot :=
+        { standing := Tile37Counts.fromNormalized input.normalizedStanding,
+          fixedMelds := sorted.map (fun meld => FixedMeld.ofShape meld.shape) }
+      ∃ afterMan afterPin decoded,
+        applyRedLocation ordinary .man (redLocation input sorted .man) = .ok afterMan ∧
+        applyRedLocation afterMan .pin (redLocation input sorted .pin) = .ok afterPin ∧
+        applyRedLocation afterPin .sou (redLocation input sorted .sou) = .ok decoded ∧
+        decoded.Equivalent input) :
+    ∃ key, HandSnapshotKey37.encode input = .ok key := by
+  let sorted := sortFixedMelds input.fixedMelds
+  let ordinary : HandSnapshot :=
+    { standing := Tile37Counts.fromNormalized input.normalizedStanding,
+      fixedMelds := sorted.map (fun meld => FixedMeld.ofShape meld.shape) }
+  let base :=
+    meldKeyOffset input.fixedMeldCount
+        (decide (input.standing.total = 14 - 3 * input.fixedMeldCount)) +
+      fixedComboRank (sorted.map FixedMeld.index) *
+        countDigitsExactly Tile.all input.standing.total +
+      vectorRank input.normalizedStanding input.standing.total
+  let man := redLocation input sorted .man
+  let pin := redLocation input sorted .pin
+  let sou := redLocation input sorted .sou
+  let rank := base * 216 + (man + 6 * pin + 36 * sou)
+  have hbaseDecode : meldedHandDecodeBase (Int.ofNat base) = .ok ordinary := by
+    exact meldedHandDecodeBase_ranked_valid input hvalid
+  have hbase : base < meldKeyMax :=
+    meldedHandDecodeBase_success_lt_max base ordinary hbaseDecode
+  have hsorted : sorted.length ≤ 4 := by
+    rw [sortFixedMelds_length]
+    exact validForKey37_success_meld_count input hvalid
+  have hraw : meldedHandEncodeNat input = .ok rank := by
+    change (input.validForKey37).bind (fun _ => rankValidHandSnapshot input) = _
+    rw [hvalid]
+    rfl
+  obtain ⟨afterMan, afterPin, decoded, happlyMan, happlyPin, happlySou, hequiv⟩ :=
+    hrestore
+  have hdecode : meldedHandDecodeBeforeValidation (Int.ofNat rank) = .ok decoded :=
+    meldedHandDecodeBeforeValidation_parts base man pin sou ordinary afterMan afterPin decoded
+      hbase (redLocation_lt_six input sorted .man hsorted)
+      (redLocation_lt_six input sorted .pin hsorted)
+      (redLocation_lt_six input sorted .sou hsorted)
+      hbaseDecode happlyMan happlyPin happlySou
+  exact ⟨⟨Int.ofNat rank⟩,
+    HandSnapshotKey37.encode_of_unchecked_roundtrip input decoded rank hraw hdecode hequiv⟩
+
+theorem HandSnapshotKey37.encode_valid_no_red
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ())
+    (hstanding : ∀ suit, input.standing (.akaFive suit) = 0)
+    (hmelds : ∀ meld ∈ input.fixedMelds,
+      ∀ suit, Tile37.akaFive suit ∉ meld.tiles) :
+    ∃ key, HandSnapshotKey37.encode input = .ok key := by
+  let sorted := sortFixedMelds input.fixedMelds
+  let sortedInput : HandSnapshot := { input with fixedMelds := sorted }
+  have hperm : sorted.Perm input.fixedMelds := sortFixedMelds_perm input.fixedMelds
+  have hnored : ∀ meld ∈ sorted, ∀ suit, Tile37.akaFive suit ∉ meld.tiles := by
+    intro meld hmem
+    exact hmelds meld (hperm.mem_iff.mp hmem)
+  have hcomposition : ∀ meld ∈ sorted, meld.hasValidComposition = true := by
+    intro meld hmem
+    exact List.all_eq_true.mp (validForKey37_success_meld_composition input hvalid)
+      meld (hperm.mem_iff.mp hmem)
+  have hord : sorted.map (fun meld => FixedMeld.ofShape meld.shape) = sorted := by
+    have h := List.map_congr_left
+      (l := sorted) (f := fun meld => FixedMeld.ofShape meld.shape)
+      (g := id) (fun meld hmem =>
+        FixedMeld.ofShape_eq_of_no_red meld (hcomposition meld hmem) (hnored meld hmem))
+    simpa using h
+  have hcounts :
+      Tile37Counts.fromNormalized input.normalizedStanding = input.standing :=
+    Tile37Counts.fromNormalized_eq_of_no_red input.standing hstanding
+  have hzero : ∀ suit, redLocation input sorted suit = 0 := by
+    intro suit
+    have h := redLocation_zero_of_absent sortedInput suit (hstanding suit)
+      (fun meld hmem => Multiset.count_eq_zero_of_notMem (hnored meld hmem suit))
+    exact h.1
+  apply HandSnapshotKey37.encode_of_red_restoration input hvalid
+  change ∃ afterMan afterPin decoded,
+    applyRedLocation
+        { standing := Tile37Counts.fromNormalized input.normalizedStanding,
+          fixedMelds := sorted.map (fun meld => FixedMeld.ofShape meld.shape) }
+        .man (redLocation input sorted .man) = .ok afterMan ∧
+      applyRedLocation afterMan .pin (redLocation input sorted .pin) = .ok afterPin ∧
+      applyRedLocation afterPin .sou (redLocation input sorted .sou) = .ok decoded ∧
+      decoded.Equivalent input
+  refine ⟨sortedInput, sortedInput, sortedInput, ?_, ?_, ?_, ?_⟩
+  · rw [hcounts, hord, hzero]
+    rfl
+  · rw [hzero]
+    rfl
+  · rw [hzero]
+    rfl
+  · exact ⟨rfl, hperm⟩
 
 theorem fixedComboUnrank_go_rank_facts
     (minimum remaining rank : Nat) (output : List Nat)
