@@ -37,6 +37,19 @@ def fixedCombinationCountTable (shapeCount maxCount : Nat) : List Nat :=
 def fixedCombinationCountDP (shapeCount count : Nat) : Nat :=
   (fixedCombinationCountTable shapeCount count).getD count 0
 
+def fixedWaysBlockSum (first remaining : Nat) : Nat :=
+  if first ≥ 403 then 0
+  else fixedWays first remaining + fixedWaysBlockSum (first + 1) remaining
+termination_by 403 - first
+decreasing_by omega
+
+def fixedWaysPrefixSum (first stop remaining : Nat) : Nat :=
+  if first < stop then
+    fixedWays first remaining + fixedWaysPrefixSum (first + 1) stop remaining
+  else 0
+termination_by stop - first
+decreasing_by omega
+
 theorem except_bind_ok_inv
     {ε α β : Type} {result : β} (action : Except ε α)
     (next : α → Except ε β)
@@ -882,29 +895,478 @@ theorem fixedWays_succ_decomposition
     (List.mem_range.mpr hremaining)
   exact of_decide_eq_true hentry
 
+theorem fixedWays_block_sum_decomposition_finite :
+    (List.range 404).all (fun first =>
+      (List.range 4).all (fun remaining =>
+        fixedWays first (remaining + 1) ==
+          fixedWaysBlockSum first remaining)) = true := by
+  native_decide
+
+theorem fixedWays_block_sum_decomposition
+    (first remaining : Nat)
+    (hfirst : first < 404) (hremaining : remaining < 4) :
+    fixedWays first (remaining + 1) =
+      fixedWaysBlockSum first remaining := by
+  have hrows :=
+    (List.all_eq_true.mp fixedWays_block_sum_decomposition_finite) first
+      (List.mem_range.mpr hfirst)
+  have hentry := (List.all_eq_true.mp hrows) remaining
+    (List.mem_range.mpr hremaining)
+  exact of_decide_eq_true hentry
+
+theorem fixedWays_block_sum_step
+    (first remaining : Nat) (hfirst : first < 403) :
+    fixedWaysBlockSum first remaining =
+      fixedWays first remaining + fixedWaysBlockSum (first + 1) remaining := by
+  rw [fixedWaysBlockSum.eq_1]
+  simp [Nat.not_le_of_gt hfirst]
+
+theorem fixedWays_prefix_sum_step
+    (first stop remaining : Nat) (hfirst : first < stop) :
+    fixedWaysPrefixSum first stop remaining =
+      fixedWays first remaining +
+        fixedWaysPrefixSum (first + 1) stop remaining := by
+  rw [fixedWaysPrefixSum.eq_1, ite_eq_left (by omega)]
+
+private theorem foldl_add_init {α : Type} (value : α → Nat)
+    (items : List α) (initial : Nat) :
+    items.foldl (fun sum item => sum + value item) initial =
+      initial + items.foldl (fun sum item => sum + value item) 0 := by
+  induction items generalizing initial with
+  | nil => rfl
+  | cons item items ih =>
+      simp only [List.foldl_cons, Nat.zero_add]
+      rw [ih (initial + value item), ih (value item)]
+      omega
+
+private theorem range_fold_split (value : Nat → Nat) (first count : Nat) :
+    (List.range (count + 1)).foldl
+        (fun sum offset => sum + value (first + offset)) 0 =
+      value first + (List.range count).foldl
+        (fun sum offset => sum + value (first + 1 + offset)) 0 := by
+  rw [List.range_succ_eq_map]
+  simp only [List.foldl_cons, List.foldl_map, Nat.zero_add, Nat.add_zero]
+  have hfold : ∀ items : List Nat, ∀ initial,
+      items.foldl (fun sum offset =>
+        sum + value (first + offset.succ)) initial =
+      items.foldl (fun sum offset =>
+        sum + value (first + 1 + offset)) initial := by
+    intro items initial
+    induction items generalizing initial with
+    | nil => rfl
+    | cons offset items ih =>
+        simp only [List.foldl_cons]
+        have hterm :
+            value (first + offset.succ) =
+              value (first + 1 + offset) := by
+          congr 1
+          change first + (offset + 1) = first + 1 + offset
+          omega
+        rw [hterm, ih]
+  rw [foldl_add_init (fun offset => value (first + offset.succ))
+    (List.range count) (value first)]
+  rw [hfold]
+
+theorem fixedWaysPrefixSum_eq_rankFold
+    (first stop remaining : Nat) (hfirst : first ≤ stop) :
+    fixedWaysPrefixSum first stop remaining =
+      (List.range (stop - first)).foldl
+        (fun sum offset => sum + fixedWays (first + offset) remaining) 0 := by
+  generalize hdistance : stop - first = distance
+  revert first stop hfirst
+  induction distance using Nat.strong_induction_on with
+  | h distance ih =>
+      intro first stop hfirst hdistance
+      cases distance with
+      | zero =>
+          have hstop : stop = first := by omega
+          subst stop
+          simp [fixedWaysPrefixSum]
+      | succ count =>
+          have hfirstlt : first < stop := by omega
+          have htail : stop - (first + 1) = count := by omega
+          rw [fixedWaysPrefixSum.eq_1, ite_eq_left (by omega)]
+          have hrec := ih count (by omega) (first + 1) stop (by omega) htail
+          rw [hrec]
+          exact (range_fold_split (fun index => fixedWays index remaining)
+            first count).symm
+
+theorem fixedWaysBlockSum_split
+    (first stop remaining : Nat)
+    (horder : first ≤ stop) (hstop : stop < 403) :
+    fixedWaysBlockSum first remaining =
+      fixedWaysPrefixSum first stop remaining +
+        fixedWaysBlockSum stop remaining := by
+  generalize hdistance : stop - first = distance
+  induction distance using Nat.strong_induction_on generalizing first with
+  | h distance ih =>
+      cases distance with
+      | zero =>
+          have hstopEq : stop = first := by omega
+          subst stop
+          simp [fixedWaysPrefixSum]
+      | succ count =>
+          have hfirstlt : first < stop := by omega
+          have hfirstBound : first < 403 := by omega
+          have hnextOrder : first + 1 ≤ stop := by omega
+          have hnextDistance : stop - (first + 1) < count + 1 := by omega
+          have hnextDistanceEq : stop - (first + 1) = count := by omega
+          have hblock := fixedWays_block_sum_step first remaining hfirstBound
+          have hprefix :=
+            fixedWays_prefix_sum_step first stop remaining hfirstlt
+          have hrec := ih count (by omega) (first + 1)
+            hnextOrder hnextDistanceEq
+          rw [hblock, hprefix, hrec]
+          omega
+
+theorem fixedComboRankFrom_head_decomposition
+    (minimum remaining head : Nat) (indices : List Nat)
+    (hminimum : minimum ≤ head) (hhead : head < 403) :
+    fixedComboRankFrom minimum (remaining + 1) (head :: indices) =
+      fixedWaysPrefixSum minimum head remaining +
+        fixedComboRankFrom head remaining indices := by
+  change (if head ≤ minimum then 0 else
+      (List.range (head - minimum)).foldl
+        (fun sum offset =>
+          sum + fixedWays (minimum + offset) remaining) 0) +
+      fixedComboRankFrom head remaining indices =
+    fixedWaysPrefixSum minimum head remaining +
+      fixedComboRankFrom head remaining indices
+  by_cases heq : head = minimum
+  · subst head
+    simp [fixedWaysPrefixSum]
+  · have hlt : minimum < head := by omega
+    rw [ite_eq_right (by omega)]
+    rw [fixedWaysPrefixSum_eq_rankFold minimum head remaining (by omega)]
+
+theorem fixedComboRankFrom_sorted_bound
+    (minimum : Nat) (indices : List Nat)
+    (hlen : indices.length ≤ 4)
+    (hsorted : List.Pairwise (· ≤ ·) indices)
+    (hrange : ∀ index ∈ indices, index < 403)
+    (hminimum : ∀ index ∈ indices, minimum ≤ index) :
+    fixedComboRankFrom minimum indices.length indices <
+      fixedWays minimum indices.length := by
+  induction indices generalizing minimum with
+  | nil =>
+      simp [fixedComboRankFrom, fixedWays]
+  | cons head tail ih =>
+      have hheadRange : head < 403 :=
+        hrange head (by simp)
+      have hheadMinimum : minimum ≤ head :=
+        hminimum head (by simp)
+      rcases List.pairwise_cons.mp hsorted with ⟨hheadTail, htailSorted⟩
+      have hlen' : tail.length + 1 ≤ 4 := by simpa using hlen
+      have htailLength : tail.length ≤ 4 := by omega
+      have htailRange : ∀ index ∈ tail, index < 403 := by
+        intro index hmem
+        exact hrange index (by simp [hmem])
+      have htailMinimum : ∀ index ∈ tail, head ≤ index := hheadTail
+      have htailRank := ih head htailLength htailSorted htailRange htailMinimum
+      have hdecomposition := fixedComboRankFrom_head_decomposition
+        minimum tail.length head tail hheadMinimum hheadRange
+      have htotal := fixedWays_block_sum_decomposition
+        minimum tail.length (by omega) (by omega)
+      have hsplit := fixedWaysBlockSum_split
+        minimum head tail.length hheadMinimum hheadRange
+      have hstep := fixedWays_block_sum_step head tail.length hheadRange
+      change fixedComboRankFrom minimum (tail.length + 1) (head :: tail) <
+        fixedWays minimum (tail.length + 1)
+      rw [hdecomposition, htotal, hsplit, hstep]
+      omega
+
+theorem fixedComboChoose_exact
+    (tailCount first selected residual : Nat)
+    (hfirst : first < 403) (hselected : selected < 403)
+    (horder : first ≤ selected)
+    (hresidual : residual < fixedWays selected tailCount) :
+    fixedComboUnrank.go.choose (tailCount + 1) first
+      (fixedWaysPrefixSum first selected tailCount + residual) =
+        some (selected, residual) := by
+  generalize hdistance : selected - first = distance
+  induction distance using Nat.strong_induction_on generalizing first with
+  | h distance ih =>
+      cases distance with
+      | zero =>
+          have hselectedEq : selected = first := by omega
+          rw [hselectedEq]
+          have hresidualFirst :
+              residual < fixedWays first tailCount := by
+            simpa [hselectedEq] using hresidual
+          have hchoose :
+              fixedComboUnrank.go.choose (tailCount + 1) first residual =
+                some (first, residual) := by
+            rw [fixedComboUnrank.go.choose.eq_1]
+            simp [Nat.not_le_of_gt hfirst, hresidualFirst]
+          simpa [fixedWaysPrefixSum] using hchoose
+      | succ count =>
+          have hfirstlt : first < selected := by omega
+          have hnextFirst : first + 1 < 403 := by omega
+          have hnextOrder : first + 1 ≤ selected := by omega
+          have hnextDistance : selected - (first + 1) < count + 1 := by omega
+          have hnextDistanceEq : selected - (first + 1) = count := by omega
+          have hprefix := fixedWays_prefix_sum_step
+            first selected tailCount hfirstlt
+          have hrankEq :
+              fixedWaysPrefixSum first selected tailCount + residual =
+                fixedWays first tailCount +
+                  (fixedWaysPrefixSum (first + 1) selected tailCount + residual) := by
+            rw [hprefix]
+            omega
+          have hnotBlock :
+              ¬fixedWaysPrefixSum first selected tailCount + residual <
+                fixedWays first tailCount := by
+            rw [hrankEq]
+            omega
+          have hchooseStep :
+              fixedComboUnrank.go.choose (tailCount + 1) first
+                  (fixedWaysPrefixSum first selected tailCount + residual) =
+                fixedComboUnrank.go.choose (tailCount + 1) (first + 1)
+                  (fixedWaysPrefixSum (first + 1) selected tailCount + residual) := by
+            rw [fixedComboUnrank.go.choose.eq_1]
+            simp only [Nat.succ_sub_one]
+            rw [ite_eq_right (by omega), ite_eq_right hnotBlock]
+            congr 1
+            omega
+          exact hchooseStep.trans
+            (ih count (by omega) (first + 1) hnextFirst hnextOrder
+              hnextDistanceEq)
+
+theorem fixedComboUnrank_go_sorted_roundtrip
+    (minimum : Nat) (indices : List Nat)
+    (hminimum : minimum < 403)
+    (hlen : indices.length ≤ 4)
+    (hsorted : List.Pairwise (· ≤ ·) indices)
+    (hrange : ∀ index ∈ indices, index < 403)
+    (hminimumAll : ∀ index ∈ indices, minimum ≤ index) :
+    fixedComboUnrank.go minimum indices.length
+      (fixedComboRankFrom minimum indices.length indices) = some indices := by
+  induction indices generalizing minimum with
+  | nil =>
+      rw [fixedComboUnrank.go.eq_1]
+      simp [fixedComboRankFrom]
+  | cons head tail ih =>
+      have hheadRange : head < 403 :=
+        hrange head (by simp)
+      have hheadMinimum : minimum ≤ head :=
+        hminimumAll head (by simp)
+      rcases List.pairwise_cons.mp hsorted with ⟨hheadTail, htailSorted⟩
+      have hlen' : tail.length + 1 ≤ 4 := by simpa using hlen
+      have htailLength : tail.length ≤ 4 := by omega
+      have htailRange : ∀ index ∈ tail, index < 403 := by
+        intro index hmem
+        exact hrange index (by simp [hmem])
+      have htailMinimum : ∀ index ∈ tail, head ≤ index := hheadTail
+      have htailRankBound := fixedComboRankFrom_sorted_bound
+        head tail htailLength htailSorted htailRange htailMinimum
+      have htailRoundtrip := ih head hheadRange htailLength
+        htailSorted htailRange htailMinimum
+      have hdecomposition := fixedComboRankFrom_head_decomposition
+        minimum tail.length head tail hheadMinimum hheadRange
+      have hchoose := fixedComboChoose_exact
+        tail.length minimum head (fixedComboRankFrom head tail.length tail)
+        hminimum hheadRange hheadMinimum htailRankBound
+      change fixedComboUnrank.go minimum (tail.length + 1)
+        (fixedComboRankFrom minimum (tail.length + 1) (head :: tail)) =
+          some (head :: tail)
+      rw [fixedComboUnrank.go.eq_1]
+      rw [ite_eq_right (by omega)]
+      rw [hdecomposition, hchoose]
+      simp only [Nat.succ_sub_one]
+      rw [htailRoundtrip]
+      rfl
+
+theorem fixedComboUnrank_sorted_roundtrip
+    (indices : List Nat)
+    (hlen : indices.length ≤ 4)
+    (hsorted : List.Pairwise (· ≤ ·) indices)
+    (hrange : ∀ index ∈ indices, index < 403) :
+    fixedComboUnrank indices.length (fixedComboRank indices) = some indices := by
+  change fixedComboUnrank.go 0 indices.length
+    (fixedComboRankFrom 0 indices.length indices) = some indices
+  exact fixedComboUnrank_go_sorted_roundtrip 0 indices (by omega)
+    hlen hsorted hrange (by simp)
+
+theorem fixedComboChoose_success
+    (tailCount start rank : Nat)
+    (htailCount : tailCount < 4)
+    (hstart : start < 403)
+    (hrank : rank < fixedWays start (tailCount + 1)) :
+    ∃ selected residual,
+      fixedComboUnrank.go.choose (tailCount + 1) start rank =
+        some (selected, residual) ∧
+      start ≤ selected ∧ selected < 403 ∧
+      rank = fixedWaysPrefixSum start selected tailCount + residual ∧
+      residual < fixedWays selected tailCount := by
+  generalize hdistance : 403 - start = distance
+  induction distance using Nat.strong_induction_on generalizing start rank with
+  | h distance ih =>
+      by_cases hblock : rank < fixedWays start tailCount
+      · have hchoose :
+            fixedComboUnrank.go.choose (tailCount + 1) start rank =
+              some (start, rank) := by
+          rw [fixedComboUnrank.go.choose.eq_1]
+          simp [Nat.not_le_of_gt hstart, hblock]
+        refine ⟨start, rank, hchoose, Nat.le_refl _, hstart, ?_, hblock⟩
+        simp [fixedWaysPrefixSum]
+      · have htotal :=
+          fixedWays_block_sum_decomposition start tailCount
+            (by omega) htailCount
+        rw [fixedWays_block_sum_step start tailCount hstart] at htotal
+        have hsum : rank <
+            fixedWays start tailCount + fixedWaysBlockSum (start + 1) tailCount := by
+          rw [← htotal]
+          exact hrank
+        have hnextBlock :
+            rank - fixedWays start tailCount <
+              fixedWaysBlockSum (start + 1) tailCount := by
+          apply (Nat.sub_lt_iff_lt_add (Nat.le_of_not_gt hblock)).2
+          simpa [Nat.add_comm] using hsum
+        have hnextStart : start + 1 < 403 := by
+          by_contra hbad
+          have hlast : start + 1 = 403 := by omega
+          have hnextImpossible :
+              ¬rank - fixedWays start tailCount <
+                fixedWaysBlockSum 403 tailCount := by
+            simp [fixedWaysBlockSum]
+          exact hnextImpossible (by simpa [hlast] using hnextBlock)
+        have hnextTotal := fixedWays_block_sum_decomposition
+          (start + 1) tailCount (by omega) htailCount
+        have hnextRank :
+            rank - fixedWays start tailCount <
+              fixedWays (start + 1) (tailCount + 1) := by
+          rw [hnextTotal]
+          exact hnextBlock
+        have hnextDistance : 403 - (start + 1) < distance := by
+          omega
+        have hnextDistanceEq : 403 - (start + 1) = distance - 1 := by
+          omega
+        have hnextDistance' : distance - 1 < distance := by
+          omega
+        obtain ⟨selected, residual, hchild, hselectedLower,
+            hselectedUpper, hchildRank, hresidualBound⟩ :=
+          ih (distance - 1) hnextDistance' (start + 1)
+            (rank - fixedWays start tailCount) hnextStart hnextRank
+            hnextDistanceEq
+        have hchoose :
+            fixedComboUnrank.go.choose (tailCount + 1) start rank =
+              some (selected, residual) := by
+          rw [fixedComboUnrank.go.choose.eq_1]
+          simp [Nat.not_le_of_gt hstart, hblock, hchild]
+        have hprefixBound : start < selected := by omega
+        have hprefix := fixedWays_prefix_sum_step
+          start selected tailCount hprefixBound
+        have hrankEq :
+            rank = fixedWaysPrefixSum start selected tailCount + residual := by
+          calc
+            rank = fixedWays start tailCount +
+                (rank - fixedWays start tailCount) := by omega
+            _ = fixedWays start tailCount +
+                (fixedWaysPrefixSum (start + 1) selected tailCount + residual) :=
+              by rw [hchildRank]
+            _ = fixedWaysPrefixSum start selected tailCount + residual := by
+              rw [hprefix]
+              omega
+        exact ⟨selected, residual, hchoose, by omega, hselectedUpper,
+          hrankEq, hresidualBound⟩
+
+theorem fixedComboUnrank_go_complete
+    (minimum remaining rank : Nat)
+    (hminimum : minimum < 403) (hremaining : remaining ≤ 4)
+    (hrank : rank < fixedWays minimum remaining) :
+    ∃ indices, fixedComboUnrank.go minimum remaining rank = some indices := by
+  induction remaining generalizing minimum rank with
+  | zero =>
+      have hrankZero : rank = 0 := by
+        simpa [fixedWays] using hrank
+      subst rank
+      refine ⟨[], ?_⟩
+      rw [fixedComboUnrank.go.eq_1]
+      simp
+  | succ remaining ih =>
+      obtain ⟨selected, residual, hchoose, hminimumSelected,
+        hselected, _, hresidual⟩ :=
+        fixedComboChoose_success remaining minimum rank (by omega)
+          hminimum hrank
+      obtain ⟨tail, htail⟩ :=
+        ih selected residual hselected (by omega) hresidual
+      refine ⟨selected :: tail, ?_⟩
+      rw [fixedComboUnrank.go.eq_1]
+      have hremainingNonzero : remaining + 1 ≠ 0 := by omega
+      rw [ite_eq_right hremainingNonzero, hchoose]
+      simp only [Nat.succ_sub_one]
+      rw [htail]
+      rfl
+
+theorem fixedComboUnrank_complete
+    (meldCount rank : Nat)
+    (hmeldCount : meldCount ≤ 4)
+    (hrank : rank < fixedComboCount meldCount) :
+    ∃ indices, fixedComboUnrank meldCount rank = some indices := by
+  change ∃ indices, fixedComboUnrank.go 0 meldCount rank = some indices
+  exact fixedComboUnrank_go_complete 0 meldCount rank (by omega)
+    hmeldCount (by simpa [fixedComboCount] using hrank)
+
+theorem fixedComboUnrank_go_rank_facts
+    (minimum remaining rank : Nat) (output : List Nat)
+    (hminimum : minimum < 403) (hremaining : remaining ≤ 4)
+    (hrank : rank < fixedWays minimum remaining)
+    (hdecode : fixedComboUnrank.go minimum remaining rank = some output) :
+    output.length = remaining ∧
+      fixedComboRankFrom minimum remaining output = rank := by
+  induction remaining generalizing minimum rank output with
+  | zero =>
+      rw [fixedComboUnrank.go.eq_1] at hdecode
+      have hrankZero : rank = 0 := by
+        simpa [fixedWays] using hrank
+      subst rank
+      simp at hdecode
+      cases hdecode
+      simp [fixedComboRankFrom]
+  | succ remaining ih =>
+      rw [fixedComboUnrank.go.eq_1] at hdecode
+      have hremainingNonzero : remaining + 1 ≠ 0 := by omega
+      rw [ite_eq_right hremainingNonzero] at hdecode
+      have hchooseFacts := fixedComboChoose_success remaining minimum rank
+        (by omega) hminimum hrank
+      obtain ⟨selected, residual, hchoose, hminimumSelected,
+        hselected, hrankDecomposition, hresidual⟩ := hchooseFacts
+      rw [hchoose] at hdecode
+      simp only [Nat.succ_sub_one] at hdecode
+      cases hgo : fixedComboUnrank.go selected remaining residual with
+      | none =>
+          simp [hgo] at hdecode
+      | some rest =>
+          simp [hgo] at hdecode
+          have houtput : output = selected :: rest := hdecode.symm
+          subst output
+          have hrest := ih selected residual rest hselected
+            (by omega) hresidual hgo
+          obtain ⟨hrestLength, hrestRank⟩ := hrest
+          constructor
+          · simp [hrestLength]
+          · rw [fixedComboRankFrom_head_decomposition
+              minimum remaining selected rest hminimumSelected hselected]
+            rw [hrestRank]
+            omega
+
+theorem fixedComboUnrank_rank_success
+    (meldCount rank : Nat) (indices : List Nat)
+    (hmeldCount : meldCount ≤ 4)
+    (hrank : rank < fixedComboCount meldCount)
+    (hdecode : fixedComboUnrank meldCount rank = some indices) :
+    fixedComboRank indices = rank := by
+  change fixedComboUnrank.go 0 meldCount rank = some indices at hdecode
+  have hfacts := fixedComboUnrank_go_rank_facts 0 meldCount rank indices
+    (by omega) hmeldCount (by simpa [fixedComboCount] using hrank) hdecode
+  obtain ⟨hlen, hrank⟩ := hfacts
+  rw [fixedComboRank, hlen]
+  exact hrank
+
 theorem fixedComboRank_singleton (index : Nat) :
     fixedComboRank [index] = index := by
   simp [fixedComboRank, fixedComboRankFrom, fixedWays]
   omega
-
-theorem fixedComboUnrank_singleton_finite :
-    (List.range 404).all (fun rank =>
-      (fixedComboUnrank 1 rank == some [rank]) == (rank < 403)) = true := by
-  native_decide
-
-theorem fixedComboUnrank_rank_two_melds :
-    (List.range (fixedComboCount 2)).all (fun rank =>
-      match fixedComboUnrank 2 rank with
-      | none => false
-      | some indices => fixedComboRank indices == rank) = true := by
-  native_decide
-
-theorem fixedComboRank_unrank_two_melds :
-    (List.range 403).all (fun first =>
-      (List.range (403 - first)).all (fun offset =>
-        fixedComboUnrank 2 (fixedComboRank [first, first + offset]) ==
-          some [first, first + offset])) = true := by
-  native_decide
 
 theorem keyMax_is_expected_value :
     HandSnapshotKey37.keyMax = 4418217390040200 := by
