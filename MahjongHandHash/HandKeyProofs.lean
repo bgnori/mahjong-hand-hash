@@ -3045,6 +3045,210 @@ theorem HandSnapshotKey37.encode_of_red_restoration
   exact ⟨⟨Int.ofNat rank⟩,
     HandSnapshotKey37.encode_of_unchecked_roundtrip input decoded rank hraw hdecode hequiv⟩
 
+private def partiallyRestoredStanding
+    (counts : Tile37Counts) (restored : Suit → Bool) : Tile37Counts
+  | .normal (.suited suit rank) =>
+      if restored suit then counts (.normal (.suited suit rank))
+      else counts.normalized (.suited suit rank)
+  | .normal (.honor rank) => counts (.normal (.honor rank))
+  | .akaFive suit => if restored suit then counts (.akaFive suit) else 0
+
+private theorem partiallyRestoredStanding_none (counts : Tile37Counts) :
+    partiallyRestoredStanding counts (fun _ => false) =
+      Tile37Counts.fromNormalized counts.normalized := by
+  funext tile
+  cases tile with
+  | akaFive suit => rfl
+  | normal tile =>
+      cases tile with
+      | suited suit rank => rfl
+      | honor rank => simp [partiallyRestoredStanding, Tile37Counts.fromNormalized,
+          Tile37Counts.normalized]
+
+private theorem partiallyRestoredStanding_all (counts : Tile37Counts) :
+    partiallyRestoredStanding counts (fun _ => true) = counts := by
+  funext tile
+  cases tile with
+  | akaFive suit => rfl
+  | normal tile => cases tile <;> rfl
+
+private theorem partiallyRestoredStanding_other
+    (counts : Tile37Counts) (restored : Suit → Bool) (suit : Suit)
+    (hrestored : restored suit = false) (tile : Tile37)
+    (hnormal : tile ≠ .normal (.suited suit 4))
+    (hred : tile ≠ .akaFive suit) :
+    partiallyRestoredStanding counts
+        (fun other => if other = suit then true else restored other) tile =
+      partiallyRestoredStanding counts restored tile := by
+  cases tile with
+  | akaFive other =>
+      have hother : other ≠ suit := by
+        intro heq
+        subst other
+        exact hred rfl
+      simp [partiallyRestoredStanding, hother]
+  | normal tile =>
+      cases tile with
+      | honor rank => rfl
+      | suited other rank =>
+          by_cases hother : other = suit
+          · subst other
+            have hrank : rank.val ≠ 4 := by
+              intro heq
+              have : rank = 4 := Fin.ext heq
+              subst rank
+              exact hnormal rfl
+            simp [partiallyRestoredStanding, hrestored,
+              Tile37Counts.normalized, hrank]
+          · simp [partiallyRestoredStanding, hother]
+
+private theorem applyRedLocation_partialStanding
+    (counts : Tile37Counts) (melds : List FixedMeld) (restored : Suit → Bool)
+    (suit : Suit) (hrestored : restored suit = false)
+    (hcapacity : counts (.akaFive suit) ≤ 1) :
+    applyRedLocation
+        { standing := partiallyRestoredStanding counts restored, fixedMelds := melds }
+        suit (if counts (.akaFive suit) > 0 then 1 else 0) =
+      .ok { standing := partiallyRestoredStanding counts
+              (fun other => if other = suit then true else restored other),
+            fixedMelds := melds } := by
+  let normal := Tile37.normal (.suited suit 4)
+  let red := Tile37.akaFive suit
+  let next : Suit → Bool := fun other => if other = suit then true else restored other
+  let prior := partiallyRestoredStanding counts restored
+  let after := partiallyRestoredStanding counts next
+  change counts red ≤ 1 at hcapacity
+  have hnormal : prior normal = counts normal + counts red := by
+    simp [prior, normal, red, partiallyRestoredStanding, hrestored,
+      Tile37Counts.normalized]
+  have hpriorRed : prior red = 0 := by
+    simp [prior, red, partiallyRestoredStanding, hrestored]
+  have hafterNormal : after normal = counts normal := by
+    simp [after, next, normal, partiallyRestoredStanding]
+  have hafterRed : after red = counts red := by
+    simp [after, next, red, partiallyRestoredStanding]
+  have hother (tile : Tile37) (hn : tile ≠ normal) (hr : tile ≠ red) :
+      after tile = prior tile :=
+    partiallyRestoredStanding_other counts restored suit hrestored tile hn hr
+  by_cases hzero : counts red = 0
+  · have hsame : after = prior := by
+      funext tile
+      by_cases hn : tile = normal
+      · subst tile
+        rw [hafterNormal, hnormal, hzero, Nat.add_zero]
+      · by_cases hr : tile = red
+        · subst tile
+          rw [hafterRed, hpriorRed, hzero]
+        · exact hother tile hn hr
+    change applyRedLocation { standing := prior, fixedMelds := melds } suit
+      (if counts red > 0 then 1 else 0) = .ok { standing := after, fixedMelds := melds }
+    rw [hzero]
+    simp only [Nat.lt_irrefl, ↓reduceIte, applyRedLocation_zero_identity, hsame]
+  · have hone : counts red = 1 := by omega
+    have hpositive : prior normal ≠ 0 := by
+      rw [hnormal, hone]
+      omega
+    let updated : Tile37Counts := fun tile =>
+      if tile == normal then prior tile - 1
+      else if tile == red then 1
+      else prior tile
+    have hupdate : updated = after := by
+      funext tile
+      by_cases hn : tile = normal
+      · subst tile
+        simp only [updated, beq_self_eq_true, ↓reduceIte, hnormal, hafterNormal, hone]
+        omega
+      · by_cases hr : tile = red
+        · subst tile
+          simp [updated, normal, red, hafterRed, hone]
+        · simp [updated, hn, hr, hother tile hn hr]
+    have happly :
+        applyRedLocation { standing := prior, fixedMelds := melds } suit 1 =
+          .ok { standing := updated, fixedMelds := melds } := by
+      simp [applyRedLocation, hpositive, updated, normal, red]
+      rfl
+    change applyRedLocation { standing := prior, fixedMelds := melds } suit
+      (if counts red > 0 then 1 else 0) = .ok { standing := after, fixedMelds := melds }
+    rw [ite_eq_left (by omega), happly, hupdate]
+
+private theorem sortedFixedMelds_ofShape_no_red
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ())
+    (hmelds : ∀ meld ∈ input.fixedMelds,
+      ∀ suit, Tile37.akaFive suit ∉ meld.tiles) :
+    (sortFixedMelds input.fixedMelds).map (fun meld => FixedMeld.ofShape meld.shape) =
+      sortFixedMelds input.fixedMelds := by
+  let sorted := sortFixedMelds input.fixedMelds
+  have hperm : sorted.Perm input.fixedMelds := sortFixedMelds_perm input.fixedMelds
+  have h := List.map_congr_left
+    (l := sorted) (f := fun meld => FixedMeld.ofShape meld.shape)
+    (g := id) (fun meld hmem =>
+      FixedMeld.ofShape_eq_of_no_red meld
+        (List.all_eq_true.mp (validForKey37_success_meld_composition input hvalid)
+          meld (hperm.mem_iff.mp hmem))
+        (hmelds meld (hperm.mem_iff.mp hmem)))
+  simpa using h
+
+theorem HandSnapshotKey37.encode_valid_no_red_melds
+    (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ())
+    (hmelds : ∀ meld ∈ input.fixedMelds,
+      ∀ suit, Tile37.akaFive suit ∉ meld.tiles) :
+    ∃ key, HandSnapshotKey37.encode input = .ok key := by
+  let sorted := sortFixedMelds input.fixedMelds
+  let sortedInput : HandSnapshot := { input with fixedMelds := sorted }
+  let first : Suit → Bool := fun other => if other = .man then true else false
+  let second : Suit → Bool := fun other => if other = .pin then true else first other
+  let afterMan : HandSnapshot :=
+    { standing := partiallyRestoredStanding input.standing first, fixedMelds := sorted }
+  let afterPin : HandSnapshot :=
+    { standing := partiallyRestoredStanding input.standing second, fixedMelds := sorted }
+  have hperm : sorted.Perm input.fixedMelds := sortFixedMelds_perm input.fixedMelds
+  have hord : sorted.map (fun meld => FixedMeld.ofShape meld.shape) = sorted :=
+    sortedFixedMelds_ofShape_no_red input hvalid hmelds
+  have hfind (suit : Suit) :
+      sorted.findIdx? (fun meld => meld.tiles.count (.akaFive suit) > 0) = none := by
+    apply List.findIdx?_eq_none_iff.mpr
+    intro meld hmem
+    have hzero := Multiset.count_eq_zero_of_notMem
+      (hmelds meld (hperm.mem_iff.mp hmem) suit)
+    simp [hzero]
+  have hlocation (suit : Suit) :
+      redLocation input sorted suit = if input.standing (.akaFive suit) > 0 then 1 else 0 := by
+    simp [redLocation, hfind suit]
+  have hcapacity (suit : Suit) : input.standing (.akaFive suit) ≤ 1 := by
+    have h := validForKey37_success_standing_capacity input (.akaFive suit) hvalid
+    simpa [Tile37.capacity] using h
+  have hman := applyRedLocation_partialStanding input.standing sorted
+    (fun _ => false) .man rfl (hcapacity .man)
+  have hpin := applyRedLocation_partialStanding input.standing sorted first
+    .pin rfl (hcapacity .pin)
+  have hsou := applyRedLocation_partialStanding input.standing sorted second
+    .sou rfl (hcapacity .sou)
+  have hfinal :
+      partiallyRestoredStanding input.standing
+          (fun other => if other = .sou then true else second other) = input.standing := by
+    have hmask :
+        (fun other => if other = .sou then true else second other) = (fun _ => true) := by
+      funext suit
+      cases suit <;> rfl
+    rw [hmask, partiallyRestoredStanding_all]
+  apply HandSnapshotKey37.encode_of_red_restoration input hvalid
+  change ∃ a b decoded,
+    applyRedLocation
+        { standing := Tile37Counts.fromNormalized input.normalizedStanding,
+          fixedMelds := sorted.map (fun meld => FixedMeld.ofShape meld.shape) }
+        .man (redLocation input sorted .man) = .ok a ∧
+      applyRedLocation a .pin (redLocation input sorted .pin) = .ok b ∧
+      applyRedLocation b .sou (redLocation input sorted .sou) = .ok decoded ∧
+      decoded.Equivalent input
+  refine ⟨afterMan, afterPin, sortedInput, ?_, ?_, ?_, ⟨rfl, hperm⟩⟩
+  · rw [hord, hlocation]
+    simpa only [afterMan, first, partiallyRestoredStanding_none,
+      HandSnapshot.normalizedStanding] using hman
+  · rw [hlocation]
+    simpa only [afterMan, afterPin, second] using hpin
+  · rw [hlocation]
+    simpa only [afterPin, sortedInput, hfinal] using hsou
+
 theorem HandSnapshotKey37.encode_valid_no_red
     (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ())
     (hstanding : ∀ suit, input.standing (.akaFive suit) = 0)
@@ -3057,16 +3261,8 @@ theorem HandSnapshotKey37.encode_valid_no_red
   have hnored : ∀ meld ∈ sorted, ∀ suit, Tile37.akaFive suit ∉ meld.tiles := by
     intro meld hmem
     exact hmelds meld (hperm.mem_iff.mp hmem)
-  have hcomposition : ∀ meld ∈ sorted, meld.hasValidComposition = true := by
-    intro meld hmem
-    exact List.all_eq_true.mp (validForKey37_success_meld_composition input hvalid)
-      meld (hperm.mem_iff.mp hmem)
-  have hord : sorted.map (fun meld => FixedMeld.ofShape meld.shape) = sorted := by
-    have h := List.map_congr_left
-      (l := sorted) (f := fun meld => FixedMeld.ofShape meld.shape)
-      (g := id) (fun meld hmem =>
-        FixedMeld.ofShape_eq_of_no_red meld (hcomposition meld hmem) (hnored meld hmem))
-    simpa using h
+  have hord : sorted.map (fun meld => FixedMeld.ofShape meld.shape) = sorted :=
+    sortedFixedMelds_ofShape_no_red input hvalid hmelds
   have hcounts :
       Tile37Counts.fromNormalized input.normalizedStanding = input.standing :=
     Tile37Counts.fromNormalized_eq_of_no_red input.standing hstanding
