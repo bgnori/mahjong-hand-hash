@@ -820,6 +820,34 @@ theorem applyRedLocation_hand_redLocation
     · rfl
   · simp [redLocation, output, normal]
 
+theorem applyRedLocation_single_meld_redLocation
+    (input : HandSnapshot) (meld : FixedMeld) (suit : Suit)
+    (hnormal :
+      meld.tiles.count
+        (.normal (.suited suit ⟨4, by decide⟩)) > 0)
+    (hnoRed : meld.tiles.count (.akaFive suit) = 0)
+    (hnoStandingRed : input.standing (.akaFive suit) = 0) :
+    ∃ output,
+      applyRedLocation { input with fixedMelds := [meld] } suit 2 =
+        .ok output ∧
+      redLocation output output.fixedMelds suit = 2 := by
+  let base : HandSnapshot := { input with fixedMelds := [meld] }
+  let normal := Tile37.normal (.suited suit ⟨4, by decide⟩)
+  let redMeld : FixedMeld :=
+    { meld with tiles := .cons (.akaFive suit) (meld.tiles.erase normal) }
+  let output : HandSnapshot := { base with fixedMelds := [redMeld] }
+  have hnormalMem :
+      Tile37.normal (.suited suit ⟨4, by decide⟩) ∈ meld.tiles :=
+    Multiset.count_pos.mp hnormal
+  have hnormalMem' :
+      Tile37.normal (.suited suit 4) ∈ meld.tiles := by
+    simpa using hnormalMem
+  refine ⟨output, ?_, ?_⟩
+  · simp [applyRedLocation, base, redMeld, output, normal, hnormalMem']
+    rfl
+  · simp [redLocation, base, redMeld, output, normal, hnoStandingRed,
+      hnoRed]
+
 theorem applyRedLocation_zero_identity (input : HandSnapshot) (suit : Suit) :
     applyRedLocation input suit 0 = .ok input := by
   rfl
