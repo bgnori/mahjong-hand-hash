@@ -1768,6 +1768,170 @@ theorem fixedComboUnrank_complete
   exact fixedComboUnrank_go_complete 0 meldCount rank (by omega)
     hmeldCount (by simpa [fixedComboCount] using hrank)
 
+private theorem insertFixedMeld_index_ge
+    (meld : FixedMeld) (melds : List FixedMeld) (lower : Nat)
+    (hmeld : lower ≤ meld.index)
+    (hmelds : ∀ item ∈ melds, lower ≤ item.index) :
+    ∀ item ∈ insertFixedMeld meld melds, lower ≤ item.index := by
+  induction melds with
+  | nil =>
+      simp [insertFixedMeld, hmeld]
+  | cons first rest ih =>
+      have hfirst := hmelds first (by simp)
+      have hrest : ∀ item ∈ rest, lower ≤ item.index := by
+        intro item hitem
+        exact hmelds item (by simp [hitem])
+      by_cases hinsert :
+          (decide (meld.index < first.index) ||
+            (meld.index == first.index &&
+              decide (meld.redMask ≤ first.redMask))) = true
+      · simp only [insertFixedMeld, ite_eq_left hinsert, List.mem_cons]
+        intro item hitem
+        rcases hitem with rfl | hitem
+        · exact hmeld
+        · rcases hitem with heq | hitem
+          · subst item
+            exact hfirst
+          · exact hrest item hitem
+      · simp only [insertFixedMeld, ite_eq_right hinsert, List.mem_cons]
+        intro item hitem
+        rcases hitem with rfl | hitem
+        · exact hfirst
+        · exact ih hrest item hitem
+
+theorem sortFixedMelds_index_pairwise
+    (melds : List FixedMeld) :
+    List.Pairwise (fun first second => first.index ≤ second.index)
+      (sortFixedMelds melds) := by
+  have hinsert :
+      ∀ meld sorted,
+        List.Pairwise (fun first second => first.index ≤ second.index) sorted →
+        List.Pairwise (fun first second => first.index ≤ second.index)
+          (insertFixedMeld meld sorted) := by
+    intro meld sorted hsorted
+    induction sorted with
+    | nil => simp [insertFixedMeld]
+    | cons first rest ih =>
+        rcases List.pairwise_cons.mp hsorted with ⟨hfirstRest, hrest⟩
+        by_cases hbefore :
+            (decide (meld.index < first.index) ||
+              (meld.index == first.index &&
+                decide (meld.redMask ≤ first.redMask))) = true
+        · have hbeforeCases :
+              meld.index < first.index ∨
+                (meld.index = first.index ∧ meld.redMask ≤ first.redMask) := by
+            simpa [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] using hbefore
+          simp only [insertFixedMeld, ite_eq_left hbefore]
+          apply List.pairwise_cons.mpr
+          constructor
+          · intro item hitem
+            rcases List.mem_cons.mp hitem with heq | hmem
+            · subst item
+              rcases hbeforeCases with hlt | ⟨heqIndex, _⟩
+              · exact Nat.le_of_lt hlt
+              · omega
+            · have hmf : meld.index ≤ first.index := by
+                rcases hbeforeCases with hlt | ⟨heqIndex, _⟩
+                · exact Nat.le_of_lt hlt
+                · omega
+              exact hmf.trans (hfirstRest item hmem)
+          · exact hsorted
+        · have hafter : first.index ≤ meld.index := by
+            by_contra hnot
+            have hlt : meld.index < first.index := by omega
+            apply hbefore
+            simp [hlt]
+          simp only [insertFixedMeld, ite_eq_right hbefore]
+          apply List.pairwise_cons.mpr
+          constructor
+          · intro item hitem
+            exact insertFixedMeld_index_ge meld rest first.index hafter
+              hfirstRest
+              item hitem
+          · exact ih hrest
+  have hsort :
+      ∀ (pending sorted : List FixedMeld),
+        List.Pairwise (fun first second => first.index ≤ second.index) sorted →
+        List.Pairwise (fun first second =>
+          first.index ≤ second.index)
+          (pending.foldl
+            (fun result meld => insertFixedMeld meld result) sorted) := by
+    intro pending
+    induction pending with
+    | nil =>
+        intro sorted hsorted
+        exact hsorted
+    | cons meld rest ih =>
+        intro sorted hsorted
+        simp only [List.foldl_cons]
+        exact ih (insertFixedMeld meld sorted)
+          (hinsert meld sorted hsorted)
+  change List.Pairwise (fun first second =>
+    first.index ≤ second.index)
+    (melds.foldl (fun result meld => insertFixedMeld meld result) [])
+  exact hsort melds [] (by simp)
+
+private theorem insertFixedMeld_length
+    (meld : FixedMeld) (melds : List FixedMeld) :
+    (insertFixedMeld meld melds).length = melds.length + 1 := by
+  induction melds with
+  | nil => rfl
+  | cons first rest ih =>
+      unfold insertFixedMeld
+      split
+      · simp
+      · simp [ih]
+
+theorem sortFixedMelds_length (melds : List FixedMeld) :
+    (sortFixedMelds melds).length = melds.length := by
+  have hfold :
+      ∀ pending sorted : List FixedMeld,
+        (pending.foldl
+          (fun result meld => insertFixedMeld meld result) sorted).length =
+          sorted.length + pending.length := by
+    intro pending
+    induction pending with
+    | nil =>
+        intro sorted
+        simp
+    | cons meld rest ih =>
+        intro sorted
+        simp only [List.foldl_cons]
+        rw [ih (insertFixedMeld meld sorted), insertFixedMeld_length]
+        simp only [List.length_cons]
+        omega
+  unfold sortFixedMelds
+  rw [hfold]
+  simp
+
+theorem fixedComboRank_sorted_fixedMelds_bound
+    (melds : List FixedMeld) (hcount : melds.length ≤ 4) :
+    fixedComboRank ((sortFixedMelds melds).map FixedMeld.index) <
+      fixedComboCount melds.length := by
+  let sorted := sortFixedMelds melds
+  have hpair := sortFixedMelds_index_pairwise melds
+  have hsorted : List.Pairwise (· ≤ ·) (sorted.map FixedMeld.index) := by
+    simpa [sorted, List.pairwise_map] using hpair
+  have hrange : ∀ index ∈ sorted.map FixedMeld.index, index < 403 := by
+    intro index hmem
+    obtain ⟨meld, hmem, rfl⟩ := List.mem_map.mp hmem
+    exact FixedMeldShape.index_lt_403 meld.shape
+  have hminimum : ∀ index ∈ sorted.map FixedMeld.index, 0 ≤ index := by
+    intro index _
+    omega
+  have hsortedLength : (sorted.map FixedMeld.index).length = melds.length := by
+    simp [sorted, sortFixedMelds_length]
+  have hsortedBound : (sorted.map FixedMeld.index).length ≤ 4 := by
+    rw [hsortedLength]
+    exact hcount
+  change fixedComboRank (sorted.map FixedMeld.index) <
+    fixedComboCount melds.length
+  unfold fixedComboRank fixedComboCount
+  rw [hsortedLength]
+  simpa [hsortedLength] using
+    fixedComboRankFrom_sorted_bound 0 (sorted.map FixedMeld.index)
+      hsortedBound hsorted hrange hminimum
+
 theorem fixedComboUnrank_go_rank_facts
     (minimum remaining rank : Nat) (output : List Nat)
     (hminimum : minimum < 403) (hremaining : remaining ≤ 4)

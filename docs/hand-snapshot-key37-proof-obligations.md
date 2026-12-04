@@ -143,20 +143,22 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
   およびvalid rankのunrank結果を再rankすると元rankになること。
   `TileCounts.total`と`Tile.all`上の列和の一致、`countsFromDigits`の復元性、
   およびtile count vectorのrank→unrank→`countsFromDigits`往復も証明済み。
-  および`fixedWays`と独立した
-  bounded-combination DPとの照合と、最小indexで分ける組合せ数の再帰式
+  さらに`fixedWays`と独立したbounded-combination DPとの照合と、
+  最小indexで分ける組合せ数の再帰式
 - 固定面子unrankが探索する各候補blockの総和が組合せ数に一致すること
 - 固定面子unrankのgreedy選択がrank残差を正しいblock内へ分解すること
 - 固定面子数0〜4において、rank範囲内ならunrankが成功し、rankへ戻ること
 - 固定面子indexが整列済みで0〜402の組について、rank後のunrankが元の組に戻ること
+- 固定面子sortがindex昇順であること、要素数を保つこと、およびその出力rankが
+  4面子以下で必ず範囲内になること
 
 これらの証明は、encodeが成功した場合の安全性・復元性と、decodeの正準往復を
 保証する。一方、有効入力すべてに対するencode成功はまだ証明していない。
 また、カウント列の性質は列数0〜34・合計0〜14の範囲で証明したが、
 `vectorRank`／`vectorDigitsUnrank`と`countsFromDigits`の逆性を
 `meldedHandEncodeNat`／`meldedHandDecodeBase`へ接続する証明、
-固定面子の入力リストを正準順序にする過程、複数固定面子の赤牌位置と適用処理の
-一般的な逆変換、および順位範囲が各基底区間を完全に埋めることは未証明である。
+複数固定面子の赤牌位置と適用処理の一般的な逆変換、および順位範囲が各基底区間を
+完全に埋めることは未証明である。
 DPとの有限域照合は、それらの順位関数の逆性やencode全域性を含まない。
 したがって、
 下記の永続化条件は未達であり、`hand_key`の長期保存はまだ許可されない。
