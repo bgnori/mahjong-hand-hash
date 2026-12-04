@@ -1141,6 +1141,60 @@ theorem applyRedLocation_zero_identity (input : HandSnapshot) (suit : Suit) :
     applyRedLocation input suit 0 = .ok input := by
   rfl
 
+theorem applyRedLocation_preserves_other_red
+    (input output : HandSnapshot) (suit other : Suit) (location : Nat)
+    (hother : other ≠ suit)
+    (happly : applyRedLocation input suit location = .ok output) :
+    output.standing (.akaFive other) = input.standing (.akaFive other) ∧
+      output.fixedMelds.map (fun meld => meld.tiles.count (.akaFive other)) =
+        input.fixedMelds.map (fun meld => meld.tiles.count (.akaFive other)) := by
+  by_cases hzero : location = 0
+  · subst location
+    simp [applyRedLocation] at happly
+    change Except.ok _ = Except.ok output at happly
+    cases happly
+    exact ⟨rfl, rfl⟩
+  by_cases hone : location = 1
+  · subst location
+    by_cases hcount : input.standing (.normal (.suited suit 4)) = 0
+    · simp [applyRedLocation, hcount] at happly
+    · simp [applyRedLocation, hcount] at happly
+      change Except.ok _ = Except.ok output at happly
+      cases happly
+      simp [hother]
+  · cases hget : input.fixedMelds[location - 2]? with
+    | none => simp [applyRedLocation, hzero, hone, hget] at happly
+    | some meld =>
+        by_cases hcount : meld.tiles.count (.normal (.suited suit 4)) = 0
+        · simp [applyRedLocation, hzero, hone, hget, hcount] at happly
+        · simp [applyRedLocation, hzero, hone, hget, hcount] at happly
+          change Except.ok _ = Except.ok output at happly
+          cases happly
+          simp [List.map_set, Multiset.count_erase_of_ne, hother]
+          apply list_set_getElem?_self
+          simpa using congrArg
+            (Option.map (fun m : FixedMeld => m.tiles.count (.akaFive other))) hget
+
+theorem applyRedLocation_preserves_other_redLocation
+    (input output : HandSnapshot) (suit other : Suit) (location : Nat)
+    (hother : other ≠ suit)
+    (happly : applyRedLocation input suit location = .ok output) :
+    redLocation output output.fixedMelds other =
+      redLocation input input.fixedMelds other := by
+  obtain ⟨hstanding, hmelds⟩ :=
+    applyRedLocation_preserves_other_red input output suit other location hother happly
+  have hfind :
+      output.fixedMelds.findIdx? (fun meld => meld.tiles.count (.akaFive other) > 0) =
+        input.fixedMelds.findIdx? (fun meld => meld.tiles.count (.akaFive other) > 0) := by
+    change output.fixedMelds.findIdx?
+        ((fun count : Nat => decide (count > 0)) ∘
+          (fun meld : FixedMeld => meld.tiles.count (.akaFive other))) =
+      input.fixedMelds.findIdx?
+        ((fun count : Nat => decide (count > 0)) ∘
+          (fun meld : FixedMeld => meld.tiles.count (.akaFive other)))
+    rw [← List.findIdx?_map, ← List.findIdx?_map, hmelds]
+  simp [redLocation, hstanding, hfind]
+
 theorem redLocation_zero_of_absent
     (input : HandSnapshot) (suit : Suit)
     (hstanding : input.standing (.akaFive suit) = 0)
