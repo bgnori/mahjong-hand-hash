@@ -825,12 +825,62 @@ theorem countDigitsExactly_matches_boundedVectorDP :
           boundedVectorCountDP varCount total)) = true := by
   native_decide
 
+theorem countDigitsExactly_decomposition_finite :
+    (List.range 34).all (fun varCount =>
+      (List.range 15).all (fun total =>
+        countDigitsExactly (List.replicate (varCount + 1) (.honor 0)) total ==
+          (List.range 5).foldl
+            (fun sum digit => sum + if digit ≤ total then
+              countDigitsExactly (List.replicate varCount (.honor 0))
+                (total - digit)
+              else 0)
+            0)) = true := by
+  native_decide
+
+theorem countDigitsExactly_cons_decomposition
+    (tiles : List Tile) (total : Nat)
+    (hlen : tiles.length < 34) (htotal : total < 15) :
+    countDigitsExactly (.honor 0 :: tiles) total =
+      (List.range 5).foldl
+        (fun sum digit => sum + if digit ≤ total then
+          countDigitsExactly tiles (total - digit) else 0)
+        0 := by
+  have hrows := (List.all_eq_true.mp countDigitsExactly_decomposition_finite)
+    tiles.length (List.mem_range.mpr hlen)
+  have hentry := (List.all_eq_true.mp hrows) total
+    (List.mem_range.mpr htotal)
+  have hentry' := of_decide_eq_true hentry
+  simpa [countDigitsExactly] using hentry'
+
 theorem fixedWays_matches_boundedCombinationDP :
     (List.range 404).all (fun first =>
       (List.range 5).all (fun remaining =>
         fixedWays first remaining ==
           fixedCombinationCountDP (403 - first) remaining)) = true := by
   native_decide
+
+theorem fixedWays_decomposition_finite :
+    (List.range 404).all (fun first =>
+      (List.range 4).all (fun remaining =>
+        fixedWays first (remaining + 1) ==
+          (List.range (403 - first)).foldl
+            (fun sum offset =>
+              sum + fixedWays (first + offset) remaining)
+            0)) = true := by
+  native_decide
+
+theorem fixedWays_succ_decomposition
+    (first remaining : Nat)
+    (hfirst : first < 404) (hremaining : remaining < 4) :
+    fixedWays first (remaining + 1) =
+      (List.range (403 - first)).foldl
+        (fun sum offset => sum + fixedWays (first + offset) remaining)
+        0 := by
+  have hrows := (List.all_eq_true.mp fixedWays_decomposition_finite) first
+    (List.mem_range.mpr hfirst)
+  have hentry := (List.all_eq_true.mp hrows) remaining
+    (List.mem_range.mpr hremaining)
+  exact of_decide_eq_true hentry
 
 theorem keyMax_is_expected_value :
     HandSnapshotKey37.keyMax = 4418217390040200 := by

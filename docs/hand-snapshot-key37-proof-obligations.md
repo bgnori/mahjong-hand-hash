@@ -137,7 +137,8 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
 - 赤牌を手牌に適用すると位置1として読み取れること、および位置0の適用が恒等であること
 - 全meld数における13枚相当／14枚相当の各基底区間が空でないこと
 - `countDigitsExactly`と独立したbounded-vector DPとの照合（変数数0〜34、合計0〜14）、
-  および`fixedWays`と独立したbounded-combination DPとの照合
+  その有限対象域での再帰的分解、および`fixedWays`と独立した
+  bounded-combination DPとの照合と、最小indexで分ける組合せ数の再帰式
 
 これらの証明は、encodeが成功した場合の安全性・復元性と、decodeの正準往復を
 保証する。一方、有効入力すべてに対するencode成功はまだ証明していない。
