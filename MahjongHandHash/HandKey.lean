@@ -442,6 +442,8 @@ def HandSnapshotKey37.encode (input : HandSnapshot) :
 
 namespace HandSnapshotKey37
 
+def storageVersion : Nat := 1
+
 def keyMax : Nat := meldKeyMax * 216
 
 end HandSnapshotKey37

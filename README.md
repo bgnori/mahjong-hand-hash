@@ -15,11 +15,15 @@ one red and three normal fives per suit. Invalid inputs return an error.
 
 The key is a non-negative signed INT64. Values below `keyMax` can include
 holes; decode rejects invalid or noncanonical combinations. Both operations
-check the inverse at runtime. The ranking is still experimental: full-domain
-totality and inverse properties have not been formally proved, and the
-numbering has not yet been released as a stable storage version. Do not use
-it for persistent DB ingestion until those requirements are verified and the
-version is fixed.
+check the inverse at runtime. The full-domain validity, inverse, injectivity,
+and range properties are formally proved.
+
+The numbering is fixed as storage version 1, exposed as
+`HandSnapshotKey37.storageVersion`. The version is metadata for the stored key
+space; it is not embedded in each key value. Persist the version with the
+dataset metadata, and do not change version 1's numbering. A numbering change
+requires a new version and migration of all references. Regression tests pin
+representative golden values for ordinary hands, red tiles, and fixed melds.
 
 The required theorem and release checklist is documented in
 [HandSnapshotKey37 proof obligations](docs/hand-snapshot-key37-proof-obligations.md)
