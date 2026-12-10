@@ -14,9 +14,11 @@ meld composition and the Core 37-kind physical-copy capacities, including
 one red and three normal fives per suit. Invalid inputs return an error.
 
 The key is a non-negative signed INT64. Values below `keyMax` can include
-holes; decode rejects invalid or noncanonical combinations. Both operations
-check the inverse at runtime. The full-domain validity, inverse, injectivity,
-and range properties are formally proved.
+holes; decode rejects invalid or noncanonical combinations. Compiled encoding
+uses `encodeDirect` without a runtime decode; decoding still checks its
+inverse. `encodeDirect_eq_encode` proves the direct encoder equivalent to
+the checked logical specification. The full-domain validity, inverse,
+injectivity, and range properties are formally proved.
 
 The numbering is fixed as storage version 1, exposed as
 `HandSnapshotKey37.storageVersion`. The version is metadata for the stored key

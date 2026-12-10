@@ -435,6 +435,16 @@ def encodeRankedHandSnapshot (input : HandSnapshot) (rank : Nat) :
         else
           .error (.roundTripFailure (Int.ofNat rank))
 
+def HandSnapshotKey37.encodeDirect (input : HandSnapshot) :
+    Except HandSnapshotKey37Error HandSnapshotKey37 := do
+  let rank ← meldedHandEncodeNat input
+  if rank > fixedKeyLimit.toNat then
+    .error (.keyOutOfRange (Int.ofNat rank))
+  else
+    pure ⟨Int.ofNat rank⟩
+
+-- The runtime implementation is proved equivalent to the checked specification.
+@[implemented_by HandSnapshotKey37.encodeDirect]
 def HandSnapshotKey37.encode (input : HandSnapshot) :
     Except HandSnapshotKey37Error HandSnapshotKey37 := do
   let rank ← meldedHandEncodeNat input

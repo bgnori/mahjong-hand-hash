@@ -80,6 +80,7 @@ assert_no_sorry HandSnapshotKey37.encode_of_unchecked_roundtrip
 assert_no_sorry HandSnapshotKey37.encode_of_red_restoration
 assert_no_sorry HandSnapshotKey37.red_restoration
 assert_no_sorry HandSnapshotKey37.encode_valid
+assert_no_sorry HandSnapshotKey37.encodeDirect_eq_encode
 assert_no_sorry HandSnapshotKey37.valid_encode_decode
 assert_no_sorry HandSnapshotKey37.encode_valid_no_red
 assert_no_sorry HandSnapshotKey37.encode_valid_no_red_melds
@@ -156,6 +157,18 @@ def normalChi : FixedMeld :=
 
 def standing (n : Nat) : Tile37Counts :=
   Tile37Counts.ofNormalizedList ((Tile.all.drop 9).take n)
+
+def checkedEncode (input : HandSnapshot) : Except HandSnapshotKey37Error HandSnapshotKey37 := do
+  let rank ← meldedHandEncodeNat input
+  encodeRankedHandSnapshot input rank
+
+example :
+    ([{ standing := standing 13, fixedMelds := [] },
+      { standing := standing 10, fixedMelds := [redChi] },
+      { standing := standing 12, fixedMelds := [] },
+      { standing := standing 1, fixedMelds := List.replicate 5 (.ankan (.honor 0)) }].all
+        fun input => HandSnapshotKey37.encode input == checkedEncode input) = true := by
+  native_decide
 
 example : HandSnapshotKey37.keyMax ≤ fixedKeyLimit.toNat := by native_decide
 

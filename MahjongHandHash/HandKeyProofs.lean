@@ -3585,6 +3585,35 @@ theorem HandSnapshotKey37.encode_valid
   HandSnapshotKey37.encode_of_red_restoration input hvalid
     (HandSnapshotKey37.red_restoration input hvalid)
 
+theorem HandSnapshotKey37.encodeDirect_eq_encode (input : HandSnapshot) :
+    HandSnapshotKey37.encodeDirect input = HandSnapshotKey37.encode input := by
+  cases hraw : meldedHandEncodeNat input with
+  | error error =>
+      unfold HandSnapshotKey37.encodeDirect HandSnapshotKey37.encode
+      rw [hraw]
+      rfl
+  | ok rank =>
+      have hvalid := meldedHandEncodeNat_success_valid input rank hraw
+      obtain ⟨key, hkey⟩ := HandSnapshotKey37.encode_valid input hvalid
+      obtain ⟨rank', _, hraw', hvalue, _, _, hbound⟩ :=
+        HandSnapshotKey37.encode_success_facts input key hkey
+      have hranks : rank' = rank := by
+        rw [hraw] at hraw'
+        exact (Except.ok.inj hraw').symm
+      subst rank'
+      have hkeyEq : key = ⟨Int.ofNat rank⟩ := by
+        cases key
+        simpa using hvalue
+      subst key
+      have hlimit : ¬rank > fixedKeyLimit.toNat := Nat.not_lt_of_ge hbound
+      unfold HandSnapshotKey37.encodeDirect
+      rw [hraw]
+      change (if rank > fixedKeyLimit.toNat then
+        .error (.keyOutOfRange (Int.ofNat rank)) else .ok ⟨Int.ofNat rank⟩ :
+          Except HandSnapshotKey37Error HandSnapshotKey37) = _
+      rw [ite_eq_right hlimit]
+      exact hkey.symm
+
 theorem HandSnapshotKey37.valid_encode_decode
     (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ()) :
     ∃ key decoded,
