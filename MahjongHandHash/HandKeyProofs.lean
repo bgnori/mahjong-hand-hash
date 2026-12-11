@@ -3625,6 +3625,57 @@ theorem HandSnapshotKey37.valid_encode_decode
     HandSnapshotKey37.encode_success_decode input key hencode
   exact ⟨key, decoded, hencode, hdecode, hequivalent⟩
 
+def HandSnapshotKey37.IsInRange (key : HandSnapshotKey37) : Prop :=
+  0 ≤ key.value ∧ key.value.toNat < HandSnapshotKey37.keyMax
+
+def HandSnapshotKey37.IsCanonical (key : HandSnapshotKey37) : Prop :=
+  ∃ input, input.validForKey37 = .ok () ∧
+    HandSnapshotKey37.encode input = .ok key
+
+theorem HandSnapshotKey37.encode_success_iff_valid (input : HandSnapshot) :
+    (∃ key, HandSnapshotKey37.encode input = .ok key) ↔
+      input.validForKey37 = .ok () := by
+  constructor
+  · rintro ⟨key, hencode⟩
+    exact HandSnapshotKey37.encode_success_valid input key hencode
+  · intro hvalid
+    exact HandSnapshotKey37.encode_valid input hvalid
+
+theorem HandSnapshotKey37.isCanonical_iff_encode_success
+    (key : HandSnapshotKey37) :
+    key.IsCanonical ↔ ∃ input, HandSnapshotKey37.encode input = .ok key := by
+  constructor
+  · rintro ⟨input, _, hencode⟩
+    exact ⟨input, hencode⟩
+  · rintro ⟨input, hencode⟩
+    exact ⟨input, HandSnapshotKey37.encode_success_valid input key hencode, hencode⟩
+
+theorem HandSnapshotKey37.isCanonical_iff_decode_success
+    (key : HandSnapshotKey37) :
+    key.IsCanonical ↔ ∃ output, HandSnapshotKey37.decode key = .ok output := by
+  constructor
+  · rintro ⟨input, _, hencode⟩
+    obtain ⟨output, hdecode, _⟩ :=
+      HandSnapshotKey37.encode_success_decode input key hencode
+    exact ⟨output, hdecode⟩
+  · rintro ⟨output, hdecode⟩
+    exact ⟨output, HandSnapshotKey37.decode_success_valid key output hdecode,
+      HandSnapshotKey37.decode_success_encodes key output hdecode⟩
+
+theorem HandSnapshotKey37.decode_success_inRange
+    (key : HandSnapshotKey37) (output : HandSnapshot)
+    (h : HandSnapshotKey37.decode key = .ok output) :
+    key.IsInRange := by
+  simpa [HandSnapshotKey37.IsInRange] using
+    HandSnapshotKey37.decode_success_range key output h
+
+theorem HandSnapshotKey37.isCanonical_inRange
+    (key : HandSnapshotKey37) (h : key.IsCanonical) :
+    key.IsInRange := by
+  have hcanonical := HandSnapshotKey37.isCanonical_iff_decode_success key
+  obtain ⟨output, hdecode⟩ := hcanonical.mp h
+  exact HandSnapshotKey37.decode_success_inRange key output hdecode
+
 private theorem sortedFixedMelds_ofShape_no_red
     (input : HandSnapshot) (hvalid : input.validForKey37 = .ok ())
     (hmelds : ∀ meld ∈ input.fixedMelds,

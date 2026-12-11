@@ -129,6 +129,9 @@ decode可能なキーは、妥当な牌姿に対応する正準キーである�
   明示的条件との同値
 - 成功したencodeの入力妥当性、decode復元、同値性、単射性、キー範囲
 - decode成功時の妥当性、再encodeによる元キー復元、encode成功、キー範囲
+- `IsInRange`と「妥当なHandSnapshotをencodeして得られる」`IsCanonical`を区別し、
+  `IsCanonical`がencode成功・decode成功とそれぞれ同値であること。
+  範囲内であることだけではdecode成功を意味しない
 - 負値、`keyMax`、符号付き64-bit上限超過のdecode拒否
 - `keyMax ≤ fixedKeyLimit`と現在の`keyMax`値
 - 全403個の固定面子indexに対する`FixedMeld.ofIndex`と`FixedMeld.index`の往復、
