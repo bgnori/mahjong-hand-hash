@@ -120,6 +120,40 @@ def benchmarkEncode
     timings := timings.push ((elapsed - start).toFloat / snapshots.size.toFloat)
   pure timings
 
+def benchmarkComponent
+    (snapshots : Array HandSnapshot)
+    (repeatCount : Nat)
+    (run : HandSnapshot → Except HandSnapshotKey37Error Nat)
+    : IO (Array Float) := do
+  for snapshot in snapshots do
+    match run snapshot with
+    | .ok _ => pure ()
+    | .error error => throw (IO.userError s!"invalid benchmark snapshot: {reprStr error}")
+  let mut timings := #[]
+  for _ in [:repeatCount] do
+    let start ← IO.monoNanosNow
+    for snapshot in snapshots do
+      match run snapshot with
+      | .ok _ => pure ()
+      | .error error => throw (IO.userError s!"invalid benchmark snapshot: {reprStr error}")
+    let elapsed ← IO.monoNanosNow
+    timings := timings.push ((elapsed - start).toFloat / snapshots.size.toFloat)
+  pure timings
+
+def benchmarkComponentUnit
+    (snapshots : Array HandSnapshot)
+    (repeatCount : Nat)
+    (run : HandSnapshot → Nat)
+    : IO (Array Float) := do
+  let mut timings := #[]
+  for _ in [:repeatCount] do
+    let start ← IO.monoNanosNow
+    for snapshot in snapshots do
+      let _ := run snapshot
+    let elapsed ← IO.monoNanosNow
+    timings := timings.push ((elapsed - start).toFloat / snapshots.size.toFloat)
+  pure timings
+
 def main (_ : List String) : IO UInt32 := do
   let repeatCount := 100
   let stdin ← IO.getStdin
@@ -140,6 +174,24 @@ def main (_ : List String) : IO UInt32 := do
 
   let directTimings ← benchmarkEncode snapshots repeatCount true
   let encodeTimings ← benchmarkEncode snapshots repeatCount false
+  let validityTimings ← benchmarkComponentUnit snapshots repeatCount fun snapshot =>
+    match snapshot.validForKey37 with
+    | .ok _ => 0
+    | .error _ => 1
+  let standingRankTimings ← benchmarkComponentUnit snapshots repeatCount fun snapshot =>
+    vectorRank snapshot.normalizedStanding snapshot.standing.total
+  let sortedMeldTimings ← benchmarkComponentUnit snapshots repeatCount fun snapshot =>
+    (sortFixedMelds snapshot.fixedMelds).length
+  let fixedRankTimings ← benchmarkComponentUnit snapshots repeatCount fun snapshot =>
+    let sorted := sortFixedMelds snapshot.fixedMelds
+    fixedComboRank (sorted.map FixedMeld.index)
+  let redLocationTimings ← benchmarkComponentUnit snapshots repeatCount fun snapshot =>
+    let sorted := sortFixedMelds snapshot.fixedMelds
+    redLocation snapshot sorted .man +
+      6 * redLocation snapshot sorted .pin +
+      36 * redLocation snapshot sorted .sou
+  let rankTimings ← benchmarkComponent snapshots repeatCount rankValidHandSnapshot
+  let encodeNatTimings ← benchmarkComponent snapshots repeatCount meldedHandEncodeNat
 
   let directMedian := median directTimings
   let encodeMedian := median encodeTimings
@@ -147,8 +199,22 @@ def main (_ : List String) : IO UInt32 := do
   let encodeMean := encodeTimings.foldl (· + ·) 0 / encodeTimings.size.toFloat
   let directMin := directTimings.foldl min (directTimings[0]!)
   let encodeMin := encodeTimings.foldl min (encodeTimings[0]!)
+  let validityMedian := median validityTimings
+  let standingRankMedian := median standingRankTimings
+  let sortedMeldMedian := median sortedMeldTimings
+  let fixedRankMedian := median fixedRankTimings
+  let redLocationMedian := median redLocationTimings
+  let rankMedian := median rankTimings
+  let encodeNatMedian := median encodeNatTimings
 
   IO.println s!"snapshots={snapshots.size} repetitions={repeatCount}"
   IO.println s!"encodeDirect ns/snapshot mean={directMean / 1.0} median={directMedian / 1.0} min={directMin / 1.0}"
   IO.println s!"encode ns/snapshot mean={encodeMean / 1.0} median={encodeMedian / 1.0} min={encodeMin / 1.0}"
+  IO.println s!"validity ns/snapshot median={validityMedian / 1.0}"
+  IO.println s!"standing rank ns/snapshot median={standingRankMedian / 1.0}"
+  IO.println s!"sorted meld ns/snapshot median={sortedMeldMedian / 1.0}"
+  IO.println s!"fixed rank ns/snapshot median={fixedRankMedian / 1.0}"
+  IO.println s!"red location ns/snapshot median={redLocationMedian / 1.0}"
+  IO.println s!"rankValidHandSnapshot ns/snapshot median={rankMedian / 1.0}"
+  IO.println s!"meldedHandEncodeNat ns/snapshot median={encodeNatMedian / 1.0}"
   pure 0
