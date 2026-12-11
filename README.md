@@ -52,3 +52,19 @@ representative numbers; they do not prove all valid inputs encode.
 See the [glossary](docs/GLOSSARY.md) for identity and scope. The Lean
 regression job builds `MahjongHandHash` and `MahjongHandHashTests`; a sibling
 checkout of `mahjong-domain-core` is required.
+
+## Encode benchmark
+
+Build and run the 100-snapshot benchmark:
+
+```sh
+lake build hand-key-encode-benchmark
+python3 benchmarks/benchmark_hand_key.py ../data/tenhou-2025-01.zip \
+  --count 100 --repeat-matches 100
+```
+
+The script selects unique replay snapshots from up to 100 archive matches,
+then runs each snapshot 100 times in the Lean executable. It reports mean,
+median, and minimum nanoseconds per snapshot for both `encodeDirect` and
+`encode`. This measures the encode call itself plus loop overhead, not
+process startup or JSON/CLI transfer.

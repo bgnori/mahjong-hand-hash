@@ -13,3 +13,6 @@ require mahjongDomain from "../mahjong-domain-core"
 lean_lib MahjongHandHash
 
 lean_lib MahjongHandHashTests
+
+lean_exe «hand-key-encode-benchmark» where
+  root := `HandKeyEncodeBenchmark
