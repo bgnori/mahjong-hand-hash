@@ -77,6 +77,68 @@ def vectorRankDigits (digits : List Nat) (total : Nat) : Nat :=
 def vectorRank (counts : TileCounts) (total : Nat) : Nat :=
   vectorRankDigits (Tile.all.map counts) total
 
+def countDigitsExactlyFast (variableCount remaining : Nat) : Nat :=
+  if variableCount = 0 then
+    if remaining = 0 then 1 else 0
+  else
+    let term0 :=
+      Nat.choose variableCount 0 *
+        Nat.choose (remaining + variableCount - 1) (variableCount - 1)
+    let term1 :=
+      if 5 ≤ remaining then
+        Nat.choose variableCount 1 *
+          Nat.choose (remaining - 5 + variableCount - 1) (variableCount - 1)
+      else 0
+    let term2 :=
+      if 10 ≤ remaining then
+        Nat.choose variableCount 2 *
+          Nat.choose (remaining - 10 + variableCount - 1) (variableCount - 1)
+      else 0
+    let term3 :=
+      if 15 ≤ remaining then
+        Nat.choose variableCount 3 *
+          Nat.choose (remaining - 15 + variableCount - 1) (variableCount - 1)
+      else 0
+    let term4 :=
+      if 20 ≤ remaining then
+        Nat.choose variableCount 4 *
+          Nat.choose (remaining - 20 + variableCount - 1) (variableCount - 1)
+      else 0
+    let signed : Int :=
+      Int.ofNat term0 - Int.ofNat term1 + Int.ofNat term2 -
+        Int.ofNat term3 + Int.ofNat term4
+    signed.natAbs
+
+def standingCountTable : Array Nat :=
+  Id.run do
+    let mut table := #[]
+    for remaining in [:15] do
+      for variableCount in [:35] do
+        table := table.push (countDigitsExactlyFast variableCount remaining)
+    pure table
+
+def standingCountFast (variableCount remaining : Nat) : Nat :=
+  if remaining ≥ 15 || variableCount ≥ 35 then
+    countDigitsExactlyFast variableCount remaining
+  else
+    standingCountTable[remaining * 35 + variableCount]!
+
+def vectorRankFast (counts : TileCounts) (total : Nat) : Nat :=
+  let rec rankRemaining (tiles : List Tile) (remaining rank : Nat) : Nat :=
+    match tiles with
+    | [] => rank
+    | tile :: rest =>
+        let digit := counts tile
+        let earlierRank :=
+          (List.range digit).foldl
+            (fun total earlier =>
+              total + if earlier ≤ remaining then
+                standingCountFast rest.length (remaining - earlier)
+              else 0)
+            0
+        rankRemaining rest (remaining - digit) (rank + earlierRank)
+  rankRemaining Tile.all total 0
+
 def vectorDigitBlocks (count remaining : Nat) : List Nat :=
   (List.range 5).map fun digit =>
     if digit ≤ remaining then
@@ -118,8 +180,30 @@ def fixedWays (first remaining : Nat) : Nat :=
   else if first ≥ 403 then 0
   else binom (403 - first + remaining - 1) remaining
 
+def fixedWaysFast (first remaining : Nat) : Nat :=
+  if remaining = 0 then 1
+  else if first ≥ 403 then 0
+  else Nat.choose (403 - first + remaining - 1) remaining
+
+def fixedWaysTable : Array Nat :=
+  Id.run do
+    let mut table := #[]
+    for remaining in [:5] do
+      for first in [:403] do
+        table := table.push (fixedWaysFast first remaining)
+    pure table
+
+def fixedWaysCached (first remaining : Nat) : Nat :=
+  if remaining ≥ 5 || first ≥ 403 then
+    fixedWaysFast first remaining
+  else
+    fixedWaysTable[remaining * 403 + first]!
+
 def fixedComboCount (meldCount : Nat) : Nat :=
   fixedWays 0 meldCount
+
+def fixedComboCountFast (meldCount : Nat) : Nat :=
+  fixedWaysCached 0 meldCount
 
 def FixedMeldShape.index : FixedMeldShape -> Nat
   | .chi sequence offset =>
@@ -215,6 +299,21 @@ def fixedComboRankFrom (minimum remaining : Nat) :
 def fixedComboRank (indices : List Nat) : Nat :=
   fixedComboRankFrom 0 indices.length indices
 
+def fixedComboRankFast (indices : List Nat) : Nat :=
+  let rec rankFrom (minimum remaining : Nat) (values : List Nat) : Nat :=
+    match values with
+    | [] => 0
+    | head :: rest =>
+        let skip :=
+          if minimum < head then
+            (List.range (head - minimum)).foldl
+              (fun total offset =>
+                total + fixedWaysCached (minimum + offset) (remaining - 1))
+              0
+          else 0
+        skip + rankFrom head (remaining - 1) rest
+  rankFrom 0 indices.length indices
+
 def fixedComboUnrank (meldCount rank : Nat) : Option (List Nat) :=
   let rec go (minimum remaining rank : Nat) : Option (List Nat) :=
     if remaining = 0 then
@@ -272,6 +371,22 @@ def meldKeyOffset (meldCount : Nat) (base14 : Bool) : Nat :=
     previous + countDigitsExactly Tile.all (13 - 3 * meldCount) * fixedComboCount meldCount
   else previous
 
+def meldKeyOffsetFast (meldCount : Nat) (base14 : Bool) : Nat :=
+  let previous :=
+    (List.range meldCount).foldl
+      (fun offset m =>
+        let h13 := 13 - 3 * m
+        let h14 := 14 - 3 * m
+        offset +
+          standingCountFast Tile.all.length h13 * fixedComboCountFast m +
+          standingCountFast Tile.all.length h14 * fixedComboCountFast m)
+      0
+  if base14 then
+    previous +
+      standingCountFast Tile.all.length (13 - 3 * meldCount) *
+        fixedComboCountFast meldCount
+  else previous
+
 def meldKeyMax : Nat :=
   (List.range 5).foldl
     (fun total m =>
@@ -297,6 +412,22 @@ def rankValidHandSnapshot (input : HandSnapshot) :
   let handCount := countDigitsExactly Tile.all handTotal
   let base :=
     meldKeyOffset meldCount base14 +
+      fixedRank * handCount + handRank
+  let red := redLocation input sorted .man + 6 * redLocation input sorted .pin +
+    36 * redLocation input sorted .sou
+  pure (base * 216 + red)
+
+def rankValidHandSnapshotFast (input : HandSnapshot) :
+    Except HandSnapshotKey37Error Nat := do
+  let meldCount := input.fixedMeldCount
+  let handTotal := input.standing.total
+  let base14 := handTotal = 14 - 3 * meldCount
+  let handRank := vectorRankFast input.normalizedStanding handTotal
+  let sorted := sortFixedMelds input.fixedMelds
+  let fixedRank := fixedComboRankFast (sorted.map FixedMeld.index)
+  let handCount := standingCountFast Tile.all.length handTotal
+  let base :=
+    meldKeyOffsetFast meldCount base14 +
       fixedRank * handCount + handRank
   let red := redLocation input sorted .man + 6 * redLocation input sorted .pin +
     36 * redLocation input sorted .sou

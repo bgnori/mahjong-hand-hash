@@ -172,6 +172,14 @@ def main (_ : List String) : IO UInt32 := do
   if snapshots.isEmpty then
     throw (IO.userError "benchmark has no snapshots")
 
+  for snapshot in snapshots do
+    match rankValidHandSnapshot snapshot, rankValidHandSnapshotFast snapshot with
+    | .ok oldRank, .ok fastRank =>
+        if oldRank != fastRank then
+          throw (IO.userError s!"fast rank differs from checked rank: {oldRank} != {fastRank}")
+    | .error _, .error _ => pure ()
+    | _, _ => throw (IO.userError "fast rank and checked rank have different success statuses")
+
   let directTimings ← benchmarkEncode snapshots repeatCount true
   let encodeTimings ← benchmarkEncode snapshots repeatCount false
   let validityTimings ← benchmarkComponentUnit snapshots repeatCount fun snapshot =>
@@ -192,6 +200,7 @@ def main (_ : List String) : IO UInt32 := do
       36 * redLocation snapshot sorted .sou
   let rankTimings ← benchmarkComponent snapshots repeatCount rankValidHandSnapshot
   let encodeNatTimings ← benchmarkComponent snapshots repeatCount meldedHandEncodeNat
+  let rankFastTimings ← benchmarkComponent snapshots repeatCount rankValidHandSnapshotFast
 
   let directMedian := median directTimings
   let encodeMedian := median encodeTimings
@@ -206,6 +215,7 @@ def main (_ : List String) : IO UInt32 := do
   let redLocationMedian := median redLocationTimings
   let rankMedian := median rankTimings
   let encodeNatMedian := median encodeNatTimings
+  let rankFastMedian := median rankFastTimings
 
   IO.println s!"snapshots={snapshots.size} repetitions={repeatCount}"
   IO.println s!"encodeDirect ns/snapshot mean={directMean / 1.0} median={directMedian / 1.0} min={directMin / 1.0}"
@@ -217,4 +227,5 @@ def main (_ : List String) : IO UInt32 := do
   IO.println s!"red location ns/snapshot median={redLocationMedian / 1.0}"
   IO.println s!"rankValidHandSnapshot ns/snapshot median={rankMedian / 1.0}"
   IO.println s!"meldedHandEncodeNat ns/snapshot median={encodeNatMedian / 1.0}"
+  IO.println s!"rankValidHandSnapshotFast ns/snapshot median={rankFastMedian / 1.0}"
   pure 0
