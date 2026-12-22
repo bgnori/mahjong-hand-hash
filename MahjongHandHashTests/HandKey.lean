@@ -1,7 +1,6 @@
 module
 
-import MahjongHandHash
-meta import MahjongHandHash
+import MahjongHandHash.HandKeyProofs
 import Mathlib.Util.AssertNoSorry
 
 open MahjongDomain
